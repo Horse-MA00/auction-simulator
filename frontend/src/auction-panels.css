@@ -282,6 +282,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+.auction-metrics--host {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+
 .auction-metric {
   min-width: 0;
   display: flex;
@@ -487,7 +491,7 @@
 }
 
 @media (max-width: 720px) {
-  .auction-metrics {
+  .auction-metrics:not(.auction-metrics--host) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .auction-metric--primary {

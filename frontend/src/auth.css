@@ -34,7 +34,60 @@
   display: grid;
   align-content: center;
   justify-items: center;
-  padding: clamp(32px, 6vh, 84px) 20px;
+  gap: clamp(20px, 4vw, 36px);
+  padding: clamp(24px, 5vh, 60px) 20px;
+}
+
+.access-portals {
+  inline-size: min(100%, 752px);
+}
+
+.access-portals ul {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.access-portals a {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-block-size: 100%;
+  padding: 13px 16px;
+  border: 1px solid var(--line);
+  border-inline-start: 4px solid transparent;
+  border-radius: 7px;
+  color: var(--ink);
+  background: white;
+  text-decoration: none;
+}
+
+.access-portals a:hover {
+  border-color: var(--teal);
+}
+
+.access-portals a[aria-current='page'] {
+  border-inline-start-color: var(--teal);
+  background: #e6f5f1;
+}
+
+.access-portals a[aria-current='page'] .access-portal-name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.access-portal-name {
+  font-weight: 750;
+}
+
+.access-portal-purpose {
+  color: var(--access-quiet);
+  font-size: 0.85rem;
+  line-height: 1.35;
 }
 
 .access-pass {
@@ -217,6 +270,17 @@
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+@media (max-width: 600px) {
+  .access-portals ul {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .access-portals a {
+    padding-block: 9px;
+    min-block-size: 52px;
+  }
 }
 
 @media (max-width: 480px) {

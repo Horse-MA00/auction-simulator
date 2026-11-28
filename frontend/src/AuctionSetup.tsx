@@ -197,12 +197,17 @@ export function Setup({
   onCreate,
   busy,
   users,
+  hosted = false,
 }: {
-  onCreate: (config: RunConfig) => void;
+  onCreate: (config: RunConfig, bidderUsernames?: Record<string, string>) => void;
   busy: boolean;
   users: User[];
+  hosted?: boolean;
 }) {
-  const [config, setConfig] = useState<Draft>(defaults);
+  const [config, setConfig] = useState<Draft>(() =>
+    hosted ? { ...defaults, bidders: defaults.bidders.slice(0, 2) } : defaults,
+  );
+  const [usernames, setUsernames] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const errorRef = useRef<HTMLParagraphElement>(null);
   const [commonStrategy, setCommonStrategy] = useState<'signal_update' | 'signal_fixed'>(
@@ -212,12 +217,15 @@ export function Setup({
   const info = mechanismInfo[mechanism];
   const isXor = info.kind === 'xor';
   const isOpen = isOpenAuction(mechanism);
-  const isCommon = info.kind === 'japanese' && config.value_model === 'common_value_average';
+  const isCommon =
+    !hosted && info.kind === 'japanese' && config.value_model === 'common_value_average';
   const experimentalEquilibrium =
+    !hosted &&
     info.kind !== 'xor' &&
     mechanism !== 'second_price_sealed_bid' &&
     bidders.some(({ strategy }) => strategy === 'equilibrium');
-  const usePrior = experimentalEquilibrium || bidders.some(({ strategy }) => strategy === 'robust');
+  const usePrior =
+    experimentalEquilibrium || (!hosted && bidders.some(({ strategy }) => strategy === 'robust'));
   const priorMinimum = Math.max(1, ...bidders.map(({ valuation }) => valuation || 0));
   const reserve = isXor ? config.package_reserve : config.reserve_price;
   const priceLimit = Math.min(
@@ -251,7 +259,11 @@ export function Setup({
       value_model: next === 'japanese_auction' ? previous.value_model : 'private',
       bidders: previous.bidders.map((bidder, index) => ({
         ...bidder,
-        strategy: options.includes(bidder.strategy ?? 'fixed_80') ? bidder.strategy : options[0],
+        strategy: hosted
+          ? undefined
+          : options.includes(bidder.strategy ?? 'fixed_80')
+            ? bidder.strategy
+            : options[0],
         ...(!bidder.bundle_values?.length && next === 'xor_combinatorial'
           ? { bundle_values: [examplePackage(previous.items, index)] }
           : {}),
@@ -294,6 +306,15 @@ export function Setup({
 
   function submit(event: FormEvent) {
     event.preventDefault();
+    const assignments = hosted
+      ? Object.fromEntries(
+          bidders.map(({ id }) => [id, (usernames[id] ?? '').trim().toLowerCase()]),
+        )
+      : undefined;
+    if (assignments && new Set(Object.values(assignments)).size !== bidders.length) {
+      reject('Assign a different account to each bidder.');
+      return;
+    }
     if (
       experimentalEquilibrium &&
       (reserve !== 0 || bidders.some(({ budget, valuation }) => budget < valuation))
@@ -320,17 +341,20 @@ export function Setup({
       }
     }
     setError('');
-    onCreate({
+    const request: RunConfig = {
       item_name: config.item_name,
       reserve_price: isCommon ? 0 : reserve,
       mechanism,
-      bidders: bidders.map(({ bundle_values, signal, ...bidder }, index) => ({
-        ...bidder,
-        ...(isXor ? { valuation: 1, bundle_values } : {}),
-        ...(isCommon
-          ? { valuation: 1, signal: signal ?? exampleSignals[index], strategy: commonStrategy }
-          : {}),
-      })),
+      bidders: bidders.map(
+        ({ bundle_values, signal, strategy, owner_user_id, ...bidder }, index) => ({
+          ...bidder,
+          ...(!hosted ? { strategy, owner_user_id } : {}),
+          ...(isXor ? { valuation: 1, bundle_values } : {}),
+          ...(isCommon
+            ? { valuation: 1, signal: signal ?? exampleSignals[index], strategy: commonStrategy }
+            : {}),
+        }),
+      ),
       ...(isOpen ? { price_step: isCommon ? 1 : config.price_step } : {}),
       ...(info.kind === 'dutch' ? { start_price: config.start_price } : {}),
       ...(info.kind === 'english' || info.kind === 'japanese'
@@ -339,7 +363,9 @@ export function Setup({
       ...(usePrior ? { value_max: config.value_max } : {}),
       ...(isXor ? { items } : {}),
       ...(isCommon ? { value_model: 'common_value_average' } : {}),
-    });
+    };
+    if (hosted) onCreate(request, assignments);
+    else onCreate(request);
   }
 
   return (
@@ -349,7 +375,7 @@ export function Setup({
         onSubmit={submit}
         onChange={() => error && setError('')}
       >
-        <h2>Set up an auction</h2>
+        <h2>{hosted ? 'Host an auction' : 'Set up an auction'}</h2>
         <div className="auction-setup__fields">
           <label htmlFor="item-name">
             {isXor ? 'Auction name' : 'Item name'}
@@ -391,7 +417,7 @@ export function Setup({
               ))}
             </select>
           </div>
-          {info.kind === 'japanese' && (
+          {!hosted && info.kind === 'japanese' && (
             <div className="auction-setup__format">
               <label htmlFor="value-model">Value model</label>
               <select
@@ -540,7 +566,7 @@ export function Setup({
           </section>
         )}
         <div className="roster-heading">
-          <h3>Scripted bidders</h3>
+          <h3>{hosted ? 'Bidder accounts' : 'Scripted bidders'}</h3>
           <button
             type="button"
             className="button secondary"
@@ -551,9 +577,11 @@ export function Setup({
           </button>
         </div>
         <p className="roster-rule">
-          {isCommon
-            ? 'Enter each bidder’s private signal from 0 to 100. The average determines the item’s final value.'
-            : 'Choose a strategy for each bidder. Values and budgets are private.'}
+          {hosted
+            ? 'Enter a registered bidder username for each slot. The assigned people submit their own actions.'
+            : isCommon
+              ? 'Enter each bidder’s private signal from 0 to 100. The average determines the item’s final value.'
+              : 'Choose a strategy for each bidder. Values and budgets are private.'}
         </p>
         <div className="roster-list">
           {bidders.map((bidder, index) => {
@@ -607,26 +635,47 @@ export function Setup({
                     value={bidder.budget}
                     onValue={(budget) => updateBidder(id, { budget })}
                   />
-                  <label className="roster-owner" htmlFor={`${id}-owner`}>
-                    Assigned account
-                    <select
-                      id={`${id}-owner`}
-                      aria-label={`Bidder ${index + 1} account`}
-                      value={bidder.owner_user_id ?? ''}
-                      onChange={(event) =>
-                        updateBidder(id, { owner_user_id: event.target.value || null })
-                      }
-                    >
-                      <option value="">Unassigned · administrator only</option>
-                      {users.map((user) => (
-                        <option key={user.id} value={user.id}>
-                          {user.username}
-                          {user.role === 'admin' ? ' (admin)' : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {!isCommon && (
+                  {hosted ? (
+                    <label className="roster-owner" htmlFor={`${id}-username`}>
+                      Bidder username
+                      <input
+                        id={`${id}-username`}
+                        aria-label={`Bidder ${index + 1} username`}
+                        required
+                        minLength={3}
+                        maxLength={32}
+                        pattern={String.raw`[A-Za-z0-9_\-]{3,32}`}
+                        autoComplete="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        value={usernames[id] ?? ''}
+                        onChange={(event) =>
+                          setUsernames({ ...usernames, [id]: event.target.value })
+                        }
+                      />
+                    </label>
+                  ) : (
+                    <label className="roster-owner" htmlFor={`${id}-owner`}>
+                      Assigned account
+                      <select
+                        id={`${id}-owner`}
+                        aria-label={`Bidder ${index + 1} account`}
+                        value={bidder.owner_user_id ?? ''}
+                        onChange={(event) =>
+                          updateBidder(id, { owner_user_id: event.target.value || null })
+                        }
+                      >
+                        <option value="">Unassigned · administrator only</option>
+                        {users.map((user) => (
+                          <option key={user.id} value={user.id}>
+                            {user.username}
+                            {user.role === 'admin' ? ' (admin)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {!hosted && !isCommon && (
                     <div className="roster-strategy">
                       <label htmlFor={`${id}-strategy`}>Strategy</label>
                       <select

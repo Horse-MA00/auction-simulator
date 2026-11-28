@@ -57,6 +57,11 @@ Table(
     CheckConstraint("role IN ('user', 'admin')", name="users_role_check"),
 )
 Table(
+    "auctioneer_accounts",
+    metadata,
+    Column("user_id", Text, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+)
+Table(
     "sessions",
     metadata,
     Column("token_hash", Text, primary_key=True),

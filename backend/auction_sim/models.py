@@ -255,10 +255,37 @@ class RunView(StrictModel):
     price_step: Credits | None = None
     value_max: Credits | None = None
     value_model: ValueModel = "private"
+    kind: Literal["experiment", "hosted"] = "experiment"
 
 
 class RunsResponse(StrictModel):
     runs: list[RunView]
+
+
+class HostedRunConfig(StrictModel):
+    config: RunConfig
+    bidder_usernames: dict[Identifier, str] = Field(min_length=2, max_length=MAX_BIDDERS)
+
+    @model_validator(mode="after")
+    def validate_assignments(self):
+        bidders = self.config.bidders
+        if set(self.bidder_usernames) != {b.id for b in bidders}:
+            raise ValueError("Assign a bidder account to each seat")
+        if len({name.strip().lower() for name in self.bidder_usernames.values()}) != len(bidders):
+            raise ValueError("Each seat needs a distinct bidder account")
+        if self.config.value_model != "private":
+            raise ValueError("The common-value benchmark is available in the experiment workspace")
+        if any(b.strategy is not None or b.owner_user_id is not None for b in bidders):
+            raise ValueError("Hosted seats use account usernames and manual bidding")
+        return self
+
+
+class BidderAction(StrictModel):
+    action_id: Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")]
+    bidder_id: Identifier
+    round: Annotated[int, Field(strict=True, ge=1)]
+    type: Literal["bid", "abstain", "pass", "accept", "wait", "stay", "drop_out", "package_bids"]
+    payload: dict = Field(default_factory=dict)
 
 
 class Event(StrictModel):
@@ -284,6 +311,13 @@ class Credentials(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+AccountRole = Literal["admin", "auctioneer", "user"]
+
+
+class LoginCredentials(Credentials):
+    portal: AccountRole | None = None
+
+
 class RegistrationCredentials(Credentials):
     password: str = Field(min_length=5, max_length=20)
 
@@ -291,7 +325,7 @@ class RegistrationCredentials(Credentials):
 class UserView(StrictModel):
     id: str
     username: str
-    role: Literal["admin", "user"]
+    role: AccountRole
 
 
 class AuthResponse(StrictModel):

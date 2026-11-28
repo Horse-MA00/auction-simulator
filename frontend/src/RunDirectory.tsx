@@ -8,6 +8,7 @@ interface DirectoryProps {
   history: RunSummary[];
   loaded: boolean;
   isAdmin: boolean;
+  isHost?: boolean;
   busy: boolean;
   onSelect: (id: string) => void;
   labels: Record<RunStatus, string>;
@@ -17,6 +18,7 @@ export default function RunDirectory({
   history,
   loaded,
   isAdmin,
+  isHost = false,
   busy,
   onSelect,
   labels,
@@ -43,7 +45,7 @@ export default function RunDirectory({
           <strong>{loaded ? settled : '—'}</strong>
         </div>
         <div className="count-stat">
-          <span>{isAdmin ? 'Listed runs' : 'Assigned runs'}</span>
+          <span>{isHost ? 'Hosted auctions' : isAdmin ? 'Listed runs' : 'Assigned runs'}</span>
           <strong>{loaded ? history.length : '—'}</strong>
         </div>
       </div>
@@ -81,11 +83,13 @@ export default function RunDirectory({
           </p>
         ) : history.length === 0 ? (
           <div className="directory-empty">
-            <h3>{isAdmin ? 'No auctions yet' : 'No assigned auctions yet'}</h3>
+            <h3>{isAdmin || isHost ? 'No auctions yet' : 'No assigned auctions yet'}</h3>
             <p>
-              {isAdmin
-                ? 'Create an auction to configure your item and bidders.'
-                : 'Your administrator can assign a scripted bidder to your account.'}
+              {isHost
+                ? 'Host an auction and assign its seats to registered bidders.'
+                : isAdmin
+                  ? 'Create an auction to configure your item and bidders.'
+                  : 'An auctioneer can assign a seat to your account.'}
             </p>
           </div>
         ) : records.length === 0 ? (
@@ -113,6 +117,9 @@ export default function RunDirectory({
                   <span className="ticket-info">
                     <strong>{item.item_name}</strong>
                     <span className="ticket-meta">
+                      {!isAdmin &&
+                        !isHost &&
+                        (item.kind === 'hosted' ? 'Manual · ' : 'Experiment · ')}
                       {mechanismInfo[item.mechanism]?.short ?? 'Sealed-bid'} ·{' '}
                       <time dateTime={item.created_at}>
                         {day.format(new Date(item.created_at))}

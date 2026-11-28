@@ -5,7 +5,14 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
-from .access import account_event, account_view, can_access, require_access, require_admin
+from .access import (
+    account_event,
+    account_view,
+    can_access,
+    owned_bidders,
+    require_access,
+    require_admin,
+)
 from .agents import ScriptedAuctioneer, ScriptedBidder, observe
 from .engine import (
     InvalidAction,
@@ -14,7 +21,7 @@ from .engine import (
     reduce_event,
     validate_action,
 )
-from .models import DYNAMIC_MECHANISMS, Message, RunConfig
+from .models import DYNAMIC_MECHANISMS, BidderAction, Message, RunConfig
 from .storage import Store, timestamp
 
 
@@ -24,8 +31,16 @@ class Receiver:
         self.bidder = ScriptedBidder()
         self.auctioneer = ScriptedAuctioneer()
 
-    def create(self, config: RunConfig, viewer: dict | None = None) -> dict:
-        require_admin(viewer)
+    def create(
+        self, config: RunConfig, viewer: dict | None = None, *, hosted: bool = False
+    ) -> dict:
+        saved_config = config.model_dump(exclude_none=True)
+        if hosted:
+            if viewer is None or viewer["role"] != "auctioneer":
+                raise PermissionError("Auctioneer access required")
+            saved_config.update(kind="hosted", host_id=viewer["id"])
+        else:
+            require_admin(viewer)
         run_id = str(uuid4())
         with self.store.transaction() as conn:
             conn.execute(
@@ -39,7 +54,7 @@ class Receiver:
                 "auction_created",
                 "system",
                 {
-                    "config": config.model_dump(exclude_none=True),
+                    "config": saved_config,
                     "session_id": run_id,
                 },
             )
@@ -127,13 +142,17 @@ class Receiver:
             return self._receive(conn, run_id, raw, actor)
 
     def advance(self, run_id: str, viewer: dict | None = None) -> dict:
-        require_admin(viewer)
+        if viewer is not None and viewer["role"] not in {"admin", "auctioneer"}:
+            raise PermissionError("Auction operator access required")
         # Choosing the actor, processing its message and updating the log are atomic.
         with self.store.transaction() as conn:
             state = self.store.state(conn, run_id)
+            require_access(state, viewer)
             actor = next_actor(state)
             if actor is None:
                 return account_view(state, viewer)
+            if state.get("kind") == "hosted" and actor != "auctioneer":
+                raise InvalidAction("Waiting for the assigned bidder to act")
             agent = self.auctioneer if actor == "auctioneer" else self.bidder
             message = agent.act(observe(state, actor))
             receipt = self._receive(conn, run_id, message.model_dump(), actor)
@@ -141,9 +160,35 @@ class Receiver:
                 raise RuntimeError(f"Built-in agent returned an invalid action: {receipt['error']}")
             return account_view(self.store.state(conn, run_id), viewer)
 
+    def bidder_action(self, run_id: str, action: BidderAction, viewer: dict) -> dict:
+        if viewer["role"] != "user":
+            raise PermissionError("Bidder access required")
+        with self.store.transaction() as conn:
+            state = self.store.state(conn, run_id)
+            require_access(state, viewer)
+            if state.get("kind") != "hosted":
+                raise PermissionError("Experiment bidders are controlled by their strategies")
+            if action.bidder_id not in owned_bidders(state, viewer):
+                raise PermissionError("This bidder is assigned to a different account")
+            message = Message(
+                message_id=f"human:{action.bidder_id}:{action.action_id}",
+                session_id=run_id,
+                sender=action.bidder_id,
+                round=action.round,
+                type=action.type,
+                payload=action.payload,
+            )
+            receipt = self._receive(conn, run_id, message.model_dump(), action.bidder_id)
+            view = account_view(self.store.state(conn, run_id), viewer)
+        if not receipt["accepted"]:
+            raise InvalidAction(receipt["error"])
+        return view
+
     def execute(self, run_id: str, viewer: dict | None = None) -> dict:
         require_admin(viewer)
         initial = self.get(run_id, viewer)
+        if initial.get("kind") == "hosted":
+            raise PermissionError("Hosted auctions require their assigned bidders to act")
         bidders = len(initial["bidders"])
         mechanism = initial["mechanism"]
         if mechanism in DYNAMIC_MECHANISMS:

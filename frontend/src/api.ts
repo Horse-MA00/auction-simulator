@@ -1,3 +1,5 @@
+import type { PortalRole } from './portals';
+
 export interface Bidder {
   id: string;
   name: string;
@@ -29,7 +31,7 @@ export type BidderStrategy =
 export interface User {
   id: string;
   username: string;
-  role: 'admin' | 'user';
+  role: PortalRole;
 }
 export interface Session {
   user: User;
@@ -84,6 +86,8 @@ export interface Run extends Omit<RunConfig, 'bidders'> {
   id: string;
   status: RunStatus;
   round: number;
+  kind?: 'hosted' | 'experiment';
+  next_actor?: string | null;
   created_at: string;
   updated_at: string;
   responded: string[];
@@ -101,7 +105,18 @@ export interface Run extends Omit<RunConfig, 'bidders'> {
   };
   event_count: number;
 }
-export type RunSummary = Pick<Run, 'id' | 'item_name' | 'mechanism' | 'status' | 'created_at'>;
+
+export interface BidderAction {
+  action_id: string;
+  bidder_id: string;
+  round: number;
+  type: 'bid' | 'abstain' | 'pass' | 'accept' | 'wait' | 'stay' | 'drop_out' | 'package_bids';
+  payload: Record<string, unknown>;
+}
+export type RunSummary = Pick<
+  Run,
+  'id' | 'item_name' | 'mechanism' | 'status' | 'created_at' | 'kind'
+>;
 export interface AuctionEvent {
   seq: number;
   type: string;

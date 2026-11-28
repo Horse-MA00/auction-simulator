@@ -15,9 +15,19 @@ def owned_bidders(state: dict, viewer: dict) -> set[str]:
     return {b["id"] for b in state["bidders"] if b.get("owner_user_id") == viewer["id"]}
 
 
+def hosts_run(state: dict, viewer: dict) -> bool:
+    return viewer["role"] == "auctioneer" and state.get("host_id") == viewer["id"]
+
+
 def can_access(state: dict, viewer: dict | None) -> bool:
     # None is reserved for trusted in-process engine callers, never an anonymous HTTP user.
-    return viewer is None or is_admin(viewer) or bool(owned_bidders(state, viewer))
+    if viewer is None:
+        return True
+    if is_admin(viewer):
+        return state.get("kind", "experiment") == "experiment"
+    if viewer["role"] == "auctioneer":
+        return hosts_run(state, viewer)
+    return bool(owned_bidders(state, viewer))
 
 
 def require_access(state: dict, viewer: dict | None):
@@ -61,6 +71,7 @@ def account_view(state: dict, viewer: dict | None) -> dict:
         return public_view(state)
     view = deepcopy(state)
     view.pop("dynamic", None)
+    view.pop("host_id", None)
     view.setdefault("mechanism", "first_price_sealed_bid")
     view["next_actor"] = next_actor(state)
     if is_admin(viewer):
@@ -95,7 +106,7 @@ def account_event(event: dict, state: dict, viewer: dict | None) -> dict:
     if kind == "auction_created":
         config = payload["config"]
         public_fields = (
-            "items", "value_max", "start_price", "max_price", "price_step", "value_model",
+            "items", "value_max", "start_price", "max_price", "price_step", "value_model", "kind",
         )
         view["payload"] = {
             "session_id": payload["session_id"],

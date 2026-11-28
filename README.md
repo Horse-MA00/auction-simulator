@@ -8,23 +8,21 @@
 - 逐步執行或自動播放，查看密封投標、公開加價、價格時鐘或組合分配。
 - 由 receiver 檢查訊息來源、session、round、次序及合法性。
 - 計算得標者、付款、賣方收入和 bidder surplus。
-- 註冊和登入帳戶；管理員建立實驗並將 bidders 指派給使用者。
-- 一般使用者只查看獲指派的實驗和自己的私人資料；管理員可查看完整實驗。
+- 拍賣者建立並主持真人拍賣，指定已註冊的出價者參加。
+- 出價者手動參與獲指派的拍賣，也可查看獲指派的策略實驗。
+- 管理員設定程式出價策略，逐步或自動執行實驗，並檢查完整結果。
 - 用 SQLite 或 PostgreSQL 保留帳戶、session 和 event log；重新啟動後可以繼續。
 - 透過 WebSocket 更新事件、逐事件重播，並匯出已完成實驗的 JSON。
 
-預設啟動及 Docker port 都綁定 `127.0.0.1`。使用者帳戶與 scripted bidder 是不同角色：帳戶控制資料可見性，投標仍由程式策略執行。沒有預設管理員帳號或密碼。
+預設啟動及 Docker port 都綁定 `127.0.0.1`。沒有預設管理員帳號或密碼。
 
 ## 帳戶與權限
 
-| 操作／資料 | 管理員 | 一般使用者 |
+| 入口 | 帳戶角色 | 可以做甚麼 |
 | --- | --- | --- |
-| 建立實驗、逐步執行、自動執行 | 可以 | 不可以 |
-| 實驗列表 | 全部 | 只有指派給自己的實驗 |
-| 私人估值、預算、訊號及密封投標 | 完整資料 | 只有自己的 bidders |
-| 公開加價、時鐘、公開退出與成交價 | 完整資料 | 獲指派的拍賣內可見 |
-| 結算、事件、重播及匯出 | 完整資料 | 依相同權限過濾 |
-| 建立管理員 | 本機 CLI | 不可以自行升級 |
+| `/auctioneer` | 拍賣者 `auctioneer` | 建立自己主持的場次，每個 bidder 席位指派一個不同的已註冊出價者。依回合開標、推進價格、關標和結算。可查看公開事件及公開拍賣的成交價。 |
+| `/bidder` | 出價者 `user` | 查看有自己席位的場次，輪到自己時手動提交出價或其他合法動作。密封出價和個別付款只顯示自己的資料。獲指派的策略實驗可供查看。 |
+| `/admin` | 管理員 `admin` | 建立及執行程式策略實驗，檢查實驗中的所有出價、付款和重播，並匯出結果。 |
 
 公開註冊一律建立 `user`，即使它是第一個帳戶。Username 為 3–32 個英文字母、數字、`_` 或 `-`，儲存時轉成小寫；新設密碼為 5–20 字元，前後空白會保留。密碼使用 Argon2id 雜湊，登入使用有效期 12 小時的 HttpOnly、SameSite=Strict cookie；伺服器只儲存 session token 的雜湊。登出會撤銷 session。
 
@@ -69,11 +67,12 @@
 
 需要 Python 3.11 或以上、[uv](https://docs.astral.sh/uv/getting-started/installation/)，以及 Node.js 22（22.12 或以上）和 npm。請在 repository 根目錄執行。
 
-先安裝依賴並建立管理員。CLI 會安全地提示輸入和確認密碼：
+先安裝依賴並建立實驗管理員與拍賣者。CLI 會提示輸入和確認密碼：
 
 ```bash
 uv sync --frozen
 uv run python -m backend.auction_sim.admin create admin
+uv run python -m backend.auction_sim.admin create-auctioneer host
 ```
 
 然後啟動 backend：
@@ -90,15 +89,18 @@ npm ci
 npm run dev -- --host 127.0.0.1
 ```
 
-開啟 [http://127.0.0.1:5173](http://127.0.0.1:5173) 並以剛建立的管理員登入。Vite 會將 `/api` 和 WebSocket 請求轉到 port 8000。Backend 的互動 API 文件位於 [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)。
+開啟首頁選擇入口，或直接進入[拍賣者入口](http://127.0.0.1:5173/auctioneer)、[出價者入口](http://127.0.0.1:5173/bidder)或[管理員入口](http://127.0.0.1:5173/admin)。Vite 會將 `/api` 和 WebSocket 請求轉到 port 8000。Backend 的互動 API 文件位於 [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)。
 
-其他使用者可自行註冊，管理員再從建立實驗表單的帳戶選單指派 bidder。沒有被指派 bidder 的使用者會看到空的實驗列表。若需要將已有帳戶提升為管理員，在有權存取 backend 的本機 terminal 執行：
+出價者可在 `/bidder` 自行註冊。拍賣者建立真人場次時輸入每位出價者的 username，並在收齊當輪動作後繼續主持。管理員可在實驗表單指派觀察帳戶。用同一瀏覽器試用多個角色時，可使用獨立瀏覽器設定檔，或先登出再切換。
+
+操作員也可將現有出價者帳戶轉為拍賣者或管理員：
 
 ```bash
 uv run python -m backend.auction_sim.admin promote USERNAME
+uv run python -m backend.auction_sim.admin promote-auctioneer USERNAME
 ```
 
-此操作會撤銷該帳戶的現有 sessions，需要重新登入。建立／提升管理員的 CLI 必須使用與應用程式相同的資料庫設定。
+這些操作會撤銷該帳戶的現有 sessions，需要重新登入。CLI 必須使用與應用程式相同的資料庫設定。
 
 亦可先 build frontend，再由 FastAPI 同時提供 API 和網頁：
 

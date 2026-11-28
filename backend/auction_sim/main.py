@@ -22,11 +22,22 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from .auth import AuthError, AuthService, InvalidCredentials, RateLimited, UsernameTaken
+from .auth import (
+    AuthError,
+    AuthService,
+    InvalidCredentials,
+    PortalMismatch,
+    RateLimited,
+    UsernameTaken,
+    normalize_username,
+)
 from .models import (
     AuthResponse,
+    BidderAction,
     Credentials,
     EventsResponse,
+    HostedRunConfig,
+    LoginCredentials,
     RegistrationCredentials,
     RunConfig,
     RunsResponse,
@@ -104,6 +115,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         status, headers = 422, {}
         if isinstance(exc, InvalidCredentials):
             status = 401
+        elif isinstance(exc, PortalMismatch):
+            status = 403
         elif isinstance(exc, UsernameTaken):
             status = 409
         elif isinstance(exc, RateLimited):
@@ -157,6 +170,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             credentials.username,
             credentials.password,
             remote_key=request.client.host if request.client else "unknown",
+            expected_role=credentials.portal if isinstance(credentials, LoginCredentials) else None,
         )
         previous = request.cookies.get(COOKIE_NAME)
         if previous:
@@ -191,7 +205,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         return start_session(request, response, credentials)
 
     @app.post("/api/auth/login", response_model=AuthResponse, dependencies=[Depends(login_request)])
-    def login(credentials: Credentials, request: Request, response: Response):
+    def login(credentials: LoginCredentials, request: Request, response: Response):
         return start_session(request, response, credentials)
 
     @app.get("/api/auth/me", response_model=AuthResponse)
@@ -224,6 +238,21 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(422, "Assigned bidder account does not exist")
         return receiver.create(config, viewer)
 
+    @app.post(
+        "/api/host/runs", status_code=201,
+        response_model=RunView, response_model_exclude_unset=True,
+    )
+    def create_hosted_run(form: HostedRunConfig, viewer: dict = Depends(mutation)):
+        if viewer["role"] != "auctioneer":
+            raise HTTPException(403, "Auctioneer access required")
+        accounts = auth.find_bidder_accounts(list(form.bidder_usernames.values()))
+        bidders = []
+        for bidder in form.config.bidders:
+            username = normalize_username(form.bidder_usernames[bidder.id])
+            bidders.append(bidder.model_copy(update={"owner_user_id": accounts[username]["id"]}))
+        config = form.config.model_copy(update={"bidders": bidders})
+        return receiver.create(config, viewer, hosted=True)
+
     @app.get("/api/runs/{run_id}", response_model=RunView, response_model_exclude_unset=True)
     def get_run(run_id: str, viewer: dict = Depends(user)):
         return receiver.get(run_id, viewer)
@@ -232,8 +261,15 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         "/api/runs/{run_id}/advance",
         response_model=RunView, response_model_exclude_unset=True,
     )
-    def advance(run_id: str, viewer: dict = Depends(admin_mutation)):
+    def advance(run_id: str, viewer: dict = Depends(mutation)):
         return receiver.advance(run_id, viewer)
+
+    @app.post(
+        "/api/runs/{run_id}/actions",
+        response_model=RunView, response_model_exclude_unset=True,
+    )
+    def submit_action(run_id: str, action: BidderAction, viewer: dict = Depends(mutation)):
+        return receiver.bidder_action(run_id, action, viewer)
 
     @app.post(
         "/api/runs/{run_id}/execute",
@@ -318,6 +354,9 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         app.mount("/assets", StaticFiles(directory=frontend_dir / "assets"), name="assets")
 
     @app.get("/", include_in_schema=False)
+    @app.get("/auctioneer", include_in_schema=False)
+    @app.get("/bidder", include_in_schema=False)
+    @app.get("/admin", include_in_schema=False)
     def home():
         index = frontend_dir / "index.html"
         if index.is_file():

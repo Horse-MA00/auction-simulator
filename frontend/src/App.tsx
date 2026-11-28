@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, credits, humanize, request, SESSION_EXPIRED, setCsrfToken } from './api';
-import type { AuctionEvent, Run, RunConfig, RunSummary, Session, User } from './api';
+import type { AuctionEvent, BidderAction, Run, RunConfig, RunSummary, Session, User } from './api';
 import AuthScreen from './AuthScreen';
 import Brand from './Brand';
 import { Metrics, BidderResults } from './AuctionPanels';
 import { Setup } from './AuctionSetup';
+import { ManualAction } from './ManualAction';
 import { isOpenAuction, mechanismInfo } from './auction-options';
+import { portalForRole, portalFromPath, portals } from './portals';
 import RunDirectory from './RunDirectory';
 
 const statusLabel: Record<Run['status'], string> = {
@@ -98,6 +100,36 @@ export default function App() {
       </div>
     );
   if (!session) return <AuthScreen onAuthenticated={authenticate} notice={notice} />;
+  const requestedPortal = portalFromPath(window.location.pathname);
+  if (requestedPortal && requestedPortal !== session.user.role) {
+    const entry = portals[session.user.role];
+    return (
+      <div className="access-page">
+        <header className="access-bar">
+          <Brand />
+        </header>
+        <main className="access-stage">
+          <section className="access-pass" aria-labelledby="portal-mismatch">
+            <div className="access-band">
+              <h1 id="portal-mismatch">Choose your entrance</h1>
+            </div>
+            <div className="access-form">
+              <p>
+                {session.user.username} has access to {entry.label}.
+              </p>
+              {notice && <p role="alert">{notice}</p>}
+              <a className="button primary" href={portalForRole(session.user.role)}>
+                Open {entry.label}
+              </a>
+              <button className="button quiet" disabled={logoutBusy} onClick={() => void logout()}>
+                Sign out
+              </button>
+            </div>
+          </section>
+        </main>
+      </div>
+    );
+  }
   return (
     <Workbench
       key={session.user.id}
@@ -121,6 +153,8 @@ function Workbench({
   sessionNotice: string;
 }) {
   const isAdmin = session.user.role === 'admin';
+  const isHost = session.user.role === 'auctioneer';
+  const isOperator = isAdmin || isHost;
   const [page, setPage] = useState<'directory' | 'setup' | 'run'>('directory');
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -256,13 +290,16 @@ function Workbench({
     headingRef.current?.focus();
   }
 
-  async function create(config: RunConfig) {
-    if (!isAdmin) return;
+  async function create(config: RunConfig, bidderUsernames?: Record<string, string>) {
+    if (!isOperator) return;
     setBusy(true);
     setError('');
     setPlaying(false);
     try {
-      const next = await request<Run>('/runs', { method: 'POST', body: JSON.stringify(config) });
+      const next = await request<Run>(isHost ? '/host/runs' : '/runs', {
+        method: 'POST',
+        body: JSON.stringify(isHost ? { config, bidder_usernames: bidderUsernames } : config),
+      });
       if (!mounted.current) return;
       activeId.current = next.id;
       setRun(next);
@@ -307,7 +344,7 @@ function Workbench({
   const progressRun = useCallback(
     async (action: 'advance' | 'execute') => {
       const id = activeId.current;
-      if (!id || !isAdmin) return;
+      if (!id || !isOperator || (action === 'execute' && !isAdmin)) return;
       setBusy(true);
       setError('');
       try {
@@ -323,8 +360,28 @@ function Workbench({
         setBusy(false);
       }
     },
-    [refresh, isAdmin],
+    [refresh, isAdmin, isOperator],
   );
+
+  async function submitAction(action: BidderAction) {
+    const id = activeId.current;
+    if (!id || isOperator || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const next = await request<Run>(`/runs/${id}/actions`, {
+        method: 'POST',
+        body: JSON.stringify(action),
+      });
+      if (activeId.current !== id) return;
+      setRun(next);
+      await refresh(id);
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (!playing || busy || !run || run.status === 'settled' || replayThrough !== null) return;
@@ -366,10 +423,14 @@ function Workbench({
   const heading =
     page === 'directory'
       ? isAdmin
-        ? 'Auction runs'
-        : 'Assigned auctions'
+        ? 'Auction experiments'
+        : isHost
+          ? 'Hosted auctions'
+          : 'Assigned auctions'
       : page === 'setup'
-        ? 'New experiment'
+        ? isHost
+          ? 'Host a new auction'
+          : 'New experiment'
         : (run?.item_name ?? 'Opening auction…');
   return (
     <div className="workspace">
@@ -381,7 +442,7 @@ function Workbench({
         <div className="account-menu">
           <span className="account-name">
             {session.user.username}
-            <small>{isAdmin ? 'Administrator' : 'Participant'}</small>
+            <small>{isAdmin ? 'Administrator' : isHost ? 'Auctioneer' : 'Participant'}</small>
           </span>
           <button className="button quiet" disabled={logoutBusy || busy} onClick={onLogout}>
             {logoutBusy ? 'Signing out…' : 'Sign out'}
@@ -400,14 +461,14 @@ function Workbench({
               <span aria-hidden="true" className="nav-icon list-icon" />
               Auction runs
             </button>
-            {isAdmin && (
+            {isOperator && (
               <button
                 aria-current={page === 'setup' ? 'page' : undefined}
                 disabled={busy}
                 onClick={() => leaveRun('setup')}
               >
                 <span aria-hidden="true" className="nav-icon plus-icon" />
-                New experiment
+                {isHost ? 'New hosted auction' : 'New experiment'}
               </button>
             )}
           </nav>
@@ -449,13 +510,13 @@ function Workbench({
                   {heading}
                 </h1>
               </div>
-              {page === 'directory' && isAdmin && (
+              {page === 'directory' && isOperator && (
                 <button
                   className="button primary"
                   disabled={busy}
                   onClick={() => leaveRun('setup')}
                 >
-                  Create an auction
+                  {isHost ? 'Host an auction' : 'Create an auction'}
                 </button>
               )}
             </header>
@@ -469,13 +530,19 @@ function Workbench({
                 history={history}
                 loaded={historyLoaded}
                 isAdmin={isAdmin}
+                isHost={isHost}
                 busy={busy}
                 onSelect={select}
                 labels={statusLabel}
               />
-            ) : page === 'setup' && isAdmin ? (
+            ) : page === 'setup' && isOperator ? (
               <div className="setup-layout">
-                <Setup onCreate={(config) => void create(config)} busy={busy} users={users} />
+                <Setup
+                  onCreate={(config, bidderUsernames) => void create(config, bidderUsernames)}
+                  hosted={isHost}
+                  busy={busy}
+                  users={users}
+                />
               </div>
             ) : !run ? (
               <p className="notice" role="status">
@@ -565,10 +632,35 @@ function Workbench({
                         )}
                       </div>
                     )}
+                    {isHost &&
+                      run.status !== 'settled' &&
+                      (run.next_actor === 'auctioneer' ? (
+                        <button
+                          className="button primary"
+                          disabled={busy || replayThrough !== null}
+                          onClick={() => void progressRun('advance')}
+                        >
+                          {run.status === 'created'
+                            ? 'Open bidding'
+                            : run.status === 'closed'
+                              ? 'Settle auction'
+                              : 'Advance auction'}
+                        </button>
+                      ) : (
+                        <p aria-live="polite">Waiting for the next bidder</p>
+                      ))}
                   </div>
+                  {!isOperator && replayThrough === null && run.kind === 'hosted' && (
+                    <ManualAction
+                      run={run}
+                      user={session.user}
+                      busy={busy}
+                      onSubmit={submitAction}
+                    />
+                  )}
                   {shown && (
                     <>
-                      <Metrics run={shown} isAdmin={isAdmin} />
+                      <Metrics run={shown} role={session.user.role} />
                       <BidderResults run={shown} user={session.user} />
                     </>
                   )}
@@ -580,9 +672,11 @@ function Workbench({
                   <p className="observer-note">
                     {isAdmin
                       ? 'Administrator view: all submitted actions, private bidder values and results are visible.'
-                      : isOpenAuction(run.mechanism)
-                        ? 'Participant view: this auction’s public actions are visible. Private values and budgets are limited to your assigned bidders.'
-                        : 'Participant view: your assigned bidders’ private values, bids and payments are visible.'}
+                      : isHost
+                        ? 'Auctioneer view: follow public actions and the outcome. Sealed bids and private payments are hidden.'
+                        : isOpenAuction(run.mechanism)
+                          ? 'Participant view: this auction’s public actions are visible. Private values and budgets are limited to your assigned bidders.'
+                          : 'Participant view: your assigned bidders’ private values, bids and payments are visible.'}
                   </p>
                 </section>
 

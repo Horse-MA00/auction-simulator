@@ -3,7 +3,10 @@ import type { BundleValue, Item, Run, User } from './api';
 import { isOpenAuction, mechanismInfo, strategyInfo } from './auction-options';
 import './auction-panels.css';
 
-export function Metrics({ run, isAdmin }: { run: Run; isAdmin: boolean }) {
+export function Metrics({ run, role }: { run: Run; role: User['role'] }) {
+  const isAdmin = role === 'admin';
+  const isHost = role === 'auctioneer';
+  const showRevenue = !isHost || isOpenAuction(run.mechanism);
   const { results } = run;
   const kind = mechanismInfo[run.mechanism].kind;
   const isXor = kind === 'xor';
@@ -28,7 +31,10 @@ export function Metrics({ run, isAdmin }: { run: Run; isAdmin: boolean }) {
       : 'Responses collected';
 
   return (
-    <dl className="auction-metrics" aria-label="Auction results">
+    <dl
+      className={`auction-metrics${isHost ? ' auction-metrics--host' : ''}`}
+      aria-label="Auction results"
+    >
       <div className="auction-metric auction-metric--primary">
         <dt>{primaryLabel}</dt>
         <dd className={results ? 'auction-metric__winner' : 'auction-metric__count'}>
@@ -47,16 +53,20 @@ export function Metrics({ run, isAdmin }: { run: Run; isAdmin: boolean }) {
           )}
         </dd>
       </div>
-      <div className="auction-metric">
-        <dt>Seller revenue</dt>
-        <dd>{results ? credits(results.revenue) : '—'}</dd>
-        {results?.revenue != null && <small>credits</small>}
-      </div>
-      <div className="auction-metric">
-        <dt>{isAdmin ? (isXor ? 'Winners’ surplus' : 'Winner surplus') : 'Your surplus'}</dt>
-        <dd>{surplus === null ? '—' : credits(surplus)}</dd>
-        {surplus !== null && <small>credits</small>}
-      </div>
+      {showRevenue && (
+        <div className="auction-metric">
+          <dt>Seller revenue</dt>
+          <dd>{results ? credits(results.revenue) : '—'}</dd>
+          {results?.revenue != null && <small>credits</small>}
+        </div>
+      )}
+      {!isHost && (
+        <div className="auction-metric">
+          <dt>{isAdmin ? (isXor ? 'Winners’ surplus' : 'Winner surplus') : 'Your surplus'}</dt>
+          <dd>{surplus === null ? '—' : credits(surplus)}</dd>
+          {surplus !== null && <small>credits</small>}
+        </div>
+      )}
     </dl>
   );
 }
@@ -152,7 +162,7 @@ export function BidderResults({ run, user }: { run: Run; user: User }) {
                   {isEnglish && run.leader_id === bidder.id && !run.results && (
                     <small className="auction-bidder-badge">LEADING</small>
                   )}
-                  {canRead && bidder.strategy && (
+                  {canRead && run.kind !== 'hosted' && bidder.strategy && (
                     <small className="auction-table__strategy">
                       {strategyInfo[bidder.strategy]?.label}
                     </small>

@@ -1,15 +1,15 @@
 # Architecture
 
-The implementation is a modular Python service and a React client. It supports three single-item sealed-bid formats, English, Dutch and Japanese single-item auctions, and sealed XOR package auctions. Registered accounts act as administrators or participants, and programmed agents submit the auction actions.
+The implementation is a modular Python service and a React client. It supports three single-item sealed-bid formats, English, Dutch and Japanese single-item auctions, and sealed XOR package auctions. Administrators run scripted experiments. Auctioneers host auctions in which assigned participants submit manual actions.
 
 ```text
-React administrator / participant UI
+React experiment / auctioneer / bidder workspaces
     │ Session cookie + REST commands and reads / WebSocket events
     ▼
 FastAPI authentication and account authorization
-    │ advance one scripted actor, or execute until settled
+    │ advance one scheduled actor, run an experiment, or submit a manual action
     ▼
-Receiver and synchronizer ← Scripted auctioneer / scripted bidders
+Receiver and synchronizer ← Scripted auctioneer / scripted and human bidders
     │ validate sender, session, round, order and action
     ▼
 Deterministic mechanism rules and settlement
@@ -23,13 +23,13 @@ Authorized run, event, replay and export views
 
 ## Responsibilities
 
-The **API** authenticates account sessions and exposes run creation, progression, observation, replay and export. Administrators can create and advance runs; ordinary users can read runs only when a bidder is assigned to their account. The API does not accept arbitrary bidder or auctioneer messages from the browser. Account ownership governs visibility while scripted agents continue to bid automatically.
+The **API** authenticates account sessions and exposes run creation, progression, observation, replay and export. Administrators configure and execute scripted experiments. Auctioneers operate their own hosted runs and use registered usernames to assign bidder seats. An assigned bidder can submit a typed action in a hosted run on its turn. The API binds the action to the authenticated bidder before sending it to the receiver. Both modes use the same mechanism rules and storage.
 
-The **authentication service** stores Argon2id password hashes and opaque sessions. The browser receives a 12-hour HttpOnly, SameSite=Strict cookie; the database stores only its token hash. Registration always creates an ordinary user. Administrator creation or promotion requires the local operator CLI. Passwords are never passed as command-line arguments. Logout and role promotion revoke sessions. Database-backed rate limits bound login and registration attempts across processes.
+The **authentication service** stores Argon2id password hashes and opaque sessions. The browser receives a 12-hour HttpOnly, SameSite=Strict cookie; the database stores only its token hash. Registration always creates a bidder account. Administrator and auctioneer creation or promotion require the local operator CLI. An additive role grant preserves the existing account schema. Logout and role promotion revoke sessions. Database-backed rate limits bound login and registration attempts across processes.
 
 The **access projection** applies the same ownership policy to ordinary reads, lists, events, replay, export and WebSockets. It removes other bidders' private fields before serialization. The administrator view includes all bidder data, including live sealed bids, for experiment inspection. That operator privilege is never added to a scripted bidder's observation.
 
-The **scripted auctioneer** follows the scheduled mechanism control action. The **scripted bidder** selects a strategy from its configured role and receives only its own private inputs and the mechanism's public observation. Each bidder can use a different strategy in a private-value run. In the three-bidder Japanese common-value benchmark, the cohort shares a policy so that participants can interpret each other's observed exits.
+The **scripted auctioneer** follows the scheduled mechanism control action. In hosted mode the auctioneer account triggers each control action so the receiver can wait for the assigned bidders. The **scripted bidder** selects a strategy from its configuration and receives only its own private inputs and the mechanism's public observation. Each scripted bidder can use a different strategy in a private-value experiment. In the three-bidder Japanese common-value benchmark, the cohort shares a policy so that participants can interpret each other's observed exits.
 
 The **receiver** is the only path for agent actions. It checks a message against the actor bound by the orchestrator, the run and the current phase. It rejects unknown senders, stale rounds, duplicate/conflicting messages and illegal actions. Invalid messages are recorded without advancing the auction state. Retries of the same message are idempotent.
 
@@ -61,11 +61,11 @@ The table describes the sealed-bid lifecycle. Sealed and XOR submissions are col
 
 ## Information access
 
-There are three separate boundaries:
+An administrator can inspect and advance all scripted experiments. Experiment inspection includes live bids. An auctioneer can advance only their own hosted run and sees its public projection. In open auctions that includes the public clearing price.
 
-1. An administrator can inspect all persisted runs, configure bidder ownership, and advance the scripted experiment. Administrative inspection includes live bids.
-2. An ordinary account can inspect only runs containing an assigned bidder. Its own bidders' inputs, submissions and outcome rows are visible. An open auction shares its resolved public prices and actions with all assigned viewers. For sealed auctions, other bidders' inputs and submissions stay private. First- and second-price revenue is hidden unless the account owns the winner. All-pay and XOR revenue is hidden unless the account owns every bidder. The XOR allocation identifies winning bidders and their items, while winning amounts stay in authorized outcome rows.
-3. Each scripted bidder receives only its own private fields and permitted public information from the agent observation interface. It does not inherit its owner's or an administrator's view.
+A bidder account can inspect only runs containing an assigned seat. Its own bidders' inputs, submissions and outcome rows are visible. An open auction shares its resolved public prices and actions with all assigned viewers. For sealed auctions, other bidders' inputs and submissions stay private. First- and second-price revenue is hidden unless the account owns the winner. All-pay and XOR revenue is hidden unless the account owns every bidder. The XOR allocation identifies winning bidders and their items, while winning amounts stay in authorized outcome rows.
+
+Each scripted bidder receives only its own private fields and permitted public information from the agent observation interface.
 
 Event payloads are projected by an explicit allowlist. Rejected raw messages are redacted for ordinary users even if the actor is theirs, because their payloads may contain arbitrary data. Replay reconstructs an event prefix before projection so a later settlement does not leak into an earlier state. Exports require a settled run and retain the caller's access restrictions. WebSocket authentication is checked again during streaming so logout or expiry closes the connection.
 

@@ -3,14 +3,18 @@ import type { FormEvent } from 'react';
 import { request } from './api';
 import type { Session } from './api';
 import Brand from './Brand';
+import { portalFromPath, portalRoles, portals } from './portals';
+import type { PortalRole } from './portals';
 import './auth.css';
 
 export default function AuthScreen({
   onAuthenticated,
   notice,
+  portal = portalFromPath(window.location.pathname),
 }: {
   onAuthenticated: (session: Session) => void;
   notice: string;
+  portal?: PortalRole;
 }) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [username, setUsername] = useState('');
@@ -18,16 +22,22 @@ export default function AuthScreen({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const usernameField = useRef<HTMLInputElement>(null);
-  const registering = mode === 'register';
+  const canRegister = !portal || portal === 'user';
+  const registering = canRegister && mode === 'register';
+  const currentPortal = portal ? portals[portal] : undefined;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError('');
     try {
-      const session = await request<Session>(`/auth/${mode}`, {
+      const session = await request<Session>(registering ? '/auth/register' : '/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({
+          username,
+          password,
+          ...(!registering && portal ? { portal } : {}),
+        }),
       });
       setPassword('');
       onAuthenticated(session);
@@ -52,11 +62,28 @@ export default function AuthScreen({
         <span className="access-project">HAN2601</span>
       </header>
       <main className="access-stage">
+        <nav className="access-portals" aria-label="Auction Lab entrances">
+          <ul>
+            {portalRoles.map((role) => {
+              const entry = portals[role];
+              return (
+                <li key={role}>
+                  <a href={entry.path} aria-current={portal === role ? 'page' : undefined}>
+                    <span className="access-portal-name">{entry.label}</span>
+                    <span className="access-portal-purpose">{entry.purpose}</span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
         <section className="access-pass" aria-labelledby="access-title">
           <div className="access-band">
             <div className="access-band-copy">
               <span className="access-product">Auction simulator</span>
-              <h1 id="access-title">{registering ? 'Create account' : 'Sign in'}</h1>
+              <h1 id="access-title">
+                {registering ? 'Create bidder account' : (currentPortal?.heading ?? 'Sign in')}
+              </h1>
             </div>
             <svg
               className="access-engraving"
@@ -78,11 +105,11 @@ export default function AuthScreen({
             </svg>
           </div>
           <form className="access-form" onSubmit={submit} aria-labelledby="access-title">
-            <p className="access-description">
-              {registering
-                ? 'Create a participant account. An administrator can then assign bidders to you.'
-                : 'Sign in to access your auction workspace.'}
-            </p>
+            {registering && (
+              <p className="access-description">
+                An auctioneer or administrator can assign your account to an auction.
+              </p>
+            )}
             {(error || notice) && (
               <div className="error-banner" role="alert">
                 {error || notice}
@@ -146,12 +173,14 @@ export default function AuthScreen({
               </svg>
             </button>
           </form>
-          <div className="access-stub">
-            <span>{registering ? 'Already registered?' : 'New to Auction Lab?'}</span>
-            <button type="button" onClick={switchMode} disabled={busy}>
-              {registering ? 'Sign in instead' : 'Create an account'}
-            </button>
-          </div>
+          {canRegister && (
+            <div className="access-stub">
+              <span>{registering ? 'Already registered?' : 'Need a bidder account?'}</span>
+              <button type="button" onClick={switchMode} disabled={busy}>
+                {registering ? 'Sign in instead' : 'Create an account'}
+              </button>
+            </div>
+          )}
         </section>
       </main>
     </div>
