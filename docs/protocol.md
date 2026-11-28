@@ -51,6 +51,7 @@ An administrator creates a run with integer credits. `owner_user_id` is optional
 {
   "item_name": "Demo lot",
   "reserve_price": 50,
+  "mechanism": "second_price_sealed_bid",
   "bidders": [
     {"id": "alice", "name": "Alice", "valuation": 100, "budget": 100, "owner_user_id": "ACCOUNT_UUID"},
     {"id": "bob", "name": "Bob", "valuation": 90, "budget": 100}
@@ -58,9 +59,9 @@ An administrator creates a run with integer credits. `owner_user_id` is optional
 }
 ```
 
-A run progresses through `created`, `collecting`, `closed` and `settled`. Results exist only after settlement. Administrators can see all bids during collection; ordinary users can see their own bids as soon as they are accepted. The `responded` field records which bidders have responded.
+`mechanism` is optional and is one of `first_price_sealed_bid` (default), `second_price_sealed_bid` or `all_pay_sealed_bid`; any other value returns 422. The payment rules are listed in [architecture](architecture.md#responsibilities). A run progresses through `created`, `collecting`, `closed` and `settled`. Results exist only after settlement. Administrators can see all bids during collection; ordinary users can see their own bids as soon as they are accepted. The `responded` field records which bidders have responded.
 
-For an ordinary user, other bidders' `valuation`, `budget` and `owner_user_id` are `null`; the `bids` mapping and settlement `outcomes` contain only owned bidders. When another account's bidder wins, `winning_bid` and `revenue` are `null` so the first-price payment cannot disclose that bid. These restrictions apply during replay and export as well as live reads.
+For an ordinary user, other bidders' `valuation`, `budget` and `owner_user_id` are `null`; the `bids` mapping and settlement `outcomes` contain only owned bidders. When another account's bidder wins, `winning_bid` is `null`. `revenue` is `null` whenever it could disclose another bidder's bid: for first- and second-price runs unless the account owns the winner, and for all-pay runs unless the account owns every bidder. A user's own outcome row always shows its actual payment, so an all-pay loser sees its nonzero payment while revenue stays `null`. These restrictions apply during replay and export as well as live reads.
 
 Each run requires 2–20 bidders with unique IDs. Valuations must be positive integers; budgets and the reserve price must be nonnegative integers. All credit fields are capped at 1,000,000,000. `auctioneer`, `receiver` and `system` are reserved IDs. Request validation returns HTTP 422. Unauthenticated requests return 401, missing administrator/CSRF authority returns 403, and an unknown or unassigned run returns 404. Duplicate usernames return 409. Login/registration rate limits return 429 with `Retry-After`.
 

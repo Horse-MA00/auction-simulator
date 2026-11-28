@@ -15,6 +15,8 @@ class Observation:
     item_name: str
     reserve_price: int
     actor: str
+    # Public auction format, so a strategy can adapt to the payment rule.
+    mechanism: str = "first_price_sealed_bid"
     valuation: int | None = None
     budget: int | None = None
     all_responded: bool = False
@@ -34,6 +36,7 @@ def observe(state: dict, actor: str) -> Observation:
         item_name=state["item_name"],
         reserve_price=state["reserve_price"],
         actor=actor,
+        mechanism=state.get("mechanism", "first_price_sealed_bid"),
         valuation=own["valuation"] if own else None,
         budget=own["budget"] if own else None,
         all_responded=actor == "auctioneer" and len(state["responded"]) == len(state["bidders"]),

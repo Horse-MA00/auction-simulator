@@ -145,6 +145,81 @@ describe('administrator workbench', () => {
     expect(screen.getByRole('button', { name: 'Step once →' })).toBeEnabled();
   });
 
+  it('sends the selected auction format and shows its settlement rule', async () => {
+    const fetchMock = mockFetch((url, options) => {
+      if (url === '/api/runs' && options?.method === 'POST')
+        return respond({ ...created, mechanism: 'second_price_sealed_bid' }, 201);
+      if (url === '/api/runs') return respond({ runs: [] });
+      if (url.endsWith('/events')) return respond({ events: [events[0]] });
+      if (url === '/api/runs/run-test')
+        return respond({ ...created, mechanism: 'second_price_sealed_bid' });
+      return respond({}, 404);
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'New experiment' }));
+    expect(screen.getByText(/pays its own bid\. Everyone else pays nothing/)).toBeInTheDocument();
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'Auction format' }),
+      'second_price_sealed_bid',
+    );
+    expect(
+      screen.getByText(/the higher of the reserve and the next-highest bid/),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Create auction →' }));
+    expect(await screen.findByText('Second-price sealed-bid')).toBeInTheDocument();
+    const call = fetchMock.mock.calls.find(
+      ([url, options]) => url === '/api/runs' && options?.method === 'POST',
+    );
+    expect(JSON.parse(call?.[1]?.body as string).mechanism).toBe('second_price_sealed_bid');
+  });
+
+  it('shows all-pay losing payments and negative surplus to the administrator', async () => {
+    const allPay: Run = {
+      ...settled,
+      mechanism: 'all_pay_sealed_bid',
+      results: {
+        winner_id: 'bidder_3',
+        winning_bid: 960,
+        revenue: 2480,
+        outcomes: [
+          {
+            bidder_id: 'bidder_1',
+            valuation: 1000,
+            bid: 800,
+            payment: 800,
+            utility: -800,
+            won: false,
+          },
+          {
+            bidder_id: 'bidder_2',
+            valuation: 900,
+            bid: 720,
+            payment: 720,
+            utility: -720,
+            won: false,
+          },
+          {
+            bidder_id: 'bidder_3',
+            valuation: 1200,
+            bid: 960,
+            payment: 960,
+            utility: 240,
+            won: true,
+          },
+        ],
+      },
+    };
+    mockFetch(runRoutes(allPay));
+    render(<App />);
+    const card = await screen.findByRole('button', { name: /GPU time allocation/ });
+    expect(card).toHaveTextContent('All-pay');
+    await userEvent.click(card);
+    expect(await screen.findByText('All-pay sealed-bid')).toBeInTheDocument();
+    expect(screen.getByText('2,480')).toBeInTheDocument();
+    const aster = screen.getByRole('row', { name: /Aster/ });
+    expect(within(aster).getByText('-800')).toBeInTheDocument();
+  });
+
   it('shows every submitted bid to the administrator before settlement', async () => {
     const collecting: Run = {
       ...created,
@@ -239,6 +314,36 @@ describe('participant permissions', () => {
     expect(screen.queryByRole('button', { name: /Step once/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Auto-play/ })).not.toBeInTheDocument();
     expect(screen.getByText('Your surplus')).toBeInTheDocument();
+  });
+
+  it('distinguishes a private all-pay revenue from the participant’s own nonzero payment', async () => {
+    const allPayUserRun: Run = {
+      ...userRun,
+      mechanism: 'all_pay_sealed_bid',
+      results: {
+        ...userRun.results!,
+        outcomes: [
+          {
+            bidder_id: 'bidder_1',
+            valuation: 1000,
+            bid: 800,
+            payment: 800,
+            utility: -800,
+            won: false,
+          },
+        ],
+      },
+    };
+    mockFetch(runRoutes(allPayUserRun), alice);
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: /GPU time allocation/ }));
+    const revenue = (await screen.findByText('Seller revenue')).closest('div')!;
+    expect(within(revenue).getByText('Private')).toBeInTheDocument();
+    const aster = screen.getByRole('row', { name: /Aster/ });
+    expect(within(aster).getAllByText('800')).toHaveLength(2);
+    expect(within(aster).getByText('-800')).toBeInTheDocument();
+    const birch = screen.getByRole('row', { name: /Birch/ });
+    expect(within(birch).getAllByText('Private')).toHaveLength(5);
   });
 
   it('shows own submitted bid during collection without inferring opponents’ bids', async () => {

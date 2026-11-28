@@ -497,7 +497,8 @@ h3 {
   line-height: 1.18;
   font-size: 1.06rem;
 }
-.ticket-info time {
+.ticket-info time,
+.ticket-meta {
   font-size: 0.79rem;
   color: var(--muted);
 }

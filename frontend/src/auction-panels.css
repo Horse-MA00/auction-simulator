@@ -66,6 +66,10 @@
   margin: 1.25rem 0 1.6rem;
 }
 
+.auction-setup__format {
+  grid-column: 1 / -1;
+}
+
 .auction-setup__fields small {
   font-weight: 400;
   color: #526965;

@@ -3,7 +3,7 @@ import { ApiError, credits, humanize, request, SESSION_EXPIRED, setCsrfToken } f
 import type { AuctionEvent, Run, RunConfig, RunSummary, Session, User } from './api';
 import AuthScreen from './AuthScreen';
 import Brand from './Brand';
-import { Setup, Metrics, BidderResults } from './AuctionPanels';
+import { Setup, Metrics, BidderResults, mechanismInfo } from './AuctionPanels';
 import RunDirectory from './RunDirectory';
 
 const statusLabel: Record<Run['status'], string> = {
@@ -471,37 +471,6 @@ function Workbench({
             ) : page === 'setup' && isAdmin ? (
               <div className="setup-layout">
                 <Setup onCreate={(config) => void create(config)} busy={busy} users={users} />
-                <aside className="rules-ticket">
-                  <div className="rules-head">
-                    <span className="section-label">Auction rules</span>
-                    <h2>
-                      First-price
-                      <br />
-                      sealed-bid
-                    </h2>
-                  </div>
-                  <dl className="rule-facts">
-                    <div>
-                      <dt>Format</dt>
-                      <dd>Single item</dd>
-                    </div>
-                    <div>
-                      <dt>Bidding rounds</dt>
-                      <dd>1</dd>
-                    </div>
-                    <div>
-                      <dt>Strategy</dt>
-                      <dd>80% of valuation</dd>
-                    </div>
-                  </dl>
-                  <div className="rules-stub">
-                    <strong>Settlement</strong>
-                    <p>
-                      The highest bid at or above the reserve wins and pays its bid. Ties follow the
-                      bidder order.
-                    </p>
-                  </div>
-                </aside>
               </div>
             ) : !run ? (
               <p className="notice" role="status">
@@ -513,7 +482,7 @@ function Workbench({
                   <div className="run-ticket-head">
                     <div>
                       <span className="section-label">Mechanism</span>
-                      <strong>First-price sealed-bid</strong>
+                      <strong>{mechanismInfo[run.mechanism].label}</strong>
                     </div>
                     <div>
                       <span className="section-label">Reserve price</span>

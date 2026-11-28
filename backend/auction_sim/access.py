@@ -3,6 +3,7 @@
 from copy import deepcopy
 
 from .engine import next_actor, public_event, public_view
+from .mechanisms import mechanism_for
 
 
 def is_admin(viewer: dict) -> bool:
@@ -44,16 +45,13 @@ def bidder_views(bidders: list[dict], owned: set[str]) -> list[dict]:
     ]
 
 
-def settlement_view(results: dict | None, owned: set[str]) -> dict | None:
+def settlement_view(state: dict, results: dict | None, owned: set[str]) -> dict | None:
     if results is None:
         return None
-    result = deepcopy(results)
-    result["outcomes"] = [r for r in result["outcomes"] if r["bidder_id"] in owned]
-    if result["winner_id"] is not None and result["winner_id"] not in owned:
-        # First-price winning payment and seller revenue would disclose somebody else's bid.
-        result["winning_bid"] = None
-        result["revenue"] = None
-    return result
+    # The mechanism decides which amounts would disclose another bidder's bid, e.g. the
+    # first-price winning payment, the second-price runner-up bid or the all-pay bid total.
+    bidder_ids = [b["id"] for b in state["bidders"]]
+    return mechanism_for(state).results_view(results, owned, bidder_ids)
 
 
 def account_view(state: dict, viewer: dict | None) -> dict:
@@ -67,7 +65,7 @@ def account_view(state: dict, viewer: dict | None) -> dict:
     owned = owned_bidders(state, viewer)
     view["bidders"] = bidder_views(state["bidders"], owned)
     view["bids"] = {key: value for key, value in state["bids"].items() if key in owned}
-    view["results"] = settlement_view(state["results"], owned)
+    view["results"] = settlement_view(state, state["results"], owned)
     return view
 
 
@@ -95,7 +93,7 @@ def account_event(event: dict, state: dict, viewer: dict | None) -> dict:
             },
         }
     elif kind == "auction_settled":
-        view["payload"] = {"results": settlement_view(payload["results"], owned)}
+        view["payload"] = {"results": settlement_view(state, payload["results"], owned)}
     elif kind == "auction_opened":
         view["payload"] = {"reserve_price": payload["reserve_price"]}
     elif kind == "auction_closed":

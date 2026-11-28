@@ -1,10 +1,10 @@
 # HAN2601 Auction Simulator
 
-根據 *A Generic Auction Simulator for Programmed and LLM-Based Agents* proposal 製作的原型。系統以 scripted auctioneer、scripted bidders 和中央 receiver，完整執行一場單件物品的 **first-price sealed-bid auction**，並提供註冊、登入、管理員／一般使用者權限及 PostgreSQL 支援。不需要 LLM API key。
+根據 *A Generic Auction Simulator for Programmed and LLM-Based Agents* proposal 製作的原型。系統以 scripted auctioneer、scripted bidders 和中央 receiver，完整執行一場單件物品的 sealed-bid auction，可選 **first-price**、**second-price** 或 **all-pay** 付款規則，並提供註冊、登入、管理員／一般使用者權限及 PostgreSQL 支援。不需要 LLM API key。
 
 ## 可以做甚麼
 
-- 設定物品、底價、bidder 估值和預算。
+- 設定物品、底價、拍賣格式、bidder 估值和預算。
 - 逐步執行或自動播放：開標、各 bidder 提交、關閉投標、結算。
 - 由 receiver 檢查訊息來源、session、round、次序及合法性。
 - 計算得標者、付款、賣方收入和 bidder surplus。
@@ -31,17 +31,23 @@
 
 **拍賣機制**和**出價策略**是不同的設定。Proposal 中的「first-bid」在這個版本明確拆成以下兩部分：
 
-| 項目 | v0 規則 |
+| 項目 | 規則 |
 | --- | --- |
-| 拍賣機制 | First-price sealed-bid，單件物品 |
-| Scripted strategy | `bid = valuation * 4 // 5`，估值的 80%，向下取整 |
+| 拍賣機制 | 單件物品、單輪 sealed-bid；建立實驗時以 `mechanism` 選擇付款規則，預設 `first_price_sealed_bid` |
+| Scripted strategy | `bid = valuation * 4 // 5`，估值的 80%，向下取整；三種格式使用同一策略 |
 | 預算不足 | 若完整的固定出價超過預算，該 bidder 放棄投標 |
 | 得標者 | 達到底價的有效出價中，最高出價者 |
 | 同價 | 按建立 session 時的 bidder 次序決定 |
-| 付款 | 得標者支付自己的出價；其他人支付 0 |
-| 沒有合資格出價 | 不成交，所有人支付 0 |
-| 效用 | `utility = value of allocated item - payment` |
+| 效用 | `utility = valuation × 是否得標 - payment`；all-pay 的落敗者效用可為負數 |
 | 單位 | 整數模擬 credits，不涉及真實金錢 |
+
+| 付款規則 | 得標者付款 | 其他人付款 | 沒有合資格出價 |
+| --- | --- | --- | --- |
+| `first_price_sealed_bid` | 自己的出價 | 0 | 不成交，所有人付 0 |
+| `second_price_sealed_bid` | 底價與其他最高出價中較高者（同價時即該同價金額） | 0 | 不成交，所有人付 0 |
+| `all_pay_sealed_bid` | 自己的出價 | 已提交的出價，包括低於底價的出價；放棄投標者付 0 | 不成交，但已提交的出價仍須支付 |
+
+賣方收入一律等於所有付款之和。
 
 估值為 1 時，取整後出價為 0；若底價也是 0，該出價仍有效。
 
@@ -201,4 +207,4 @@ git push -u origin HEAD
 
 ## 後續版本
 
-後續可加入其他 programmed strategies、更多 auction mechanisms 和 LLM adapters。目前尚未包含手動投標、第二價格／動態拍賣、LLM 呼叫、遠端自訂程式執行、電郵驗證或忘記密碼流程。這些擴充應沿用 receiver、帳戶權限及受驗證的訊息協定，並補上各自的規則測試。
+後續可加入其他 programmed strategies、更多 auction mechanisms 和 LLM adapters。目前尚未包含手動投標、動態拍賣（English、Dutch、Japanese）、LLM 呼叫、遠端自訂程式執行、電郵驗證或忘記密碼流程。這些擴充應沿用 receiver、帳戶權限及受驗證的訊息協定，並補上各自的規則測試。

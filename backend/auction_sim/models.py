@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Credits = Annotated[int, Field(strict=True, ge=0, le=1_000_000_000)]
+MechanismName = Literal["first_price_sealed_bid", "second_price_sealed_bid", "all_pay_sealed_bid"]
 
 
 class StrictModel(BaseModel):
@@ -22,7 +23,7 @@ class BidderConfig(StrictModel):
 class RunConfig(StrictModel):
     item_name: str = Field(min_length=1, max_length=120)
     reserve_price: Credits = 0
-    mechanism: Literal["first_price_sealed_bid"] = "first_price_sealed_bid"
+    mechanism: MechanismName = "first_price_sealed_bid"
     bidders: list[BidderConfig] = Field(min_length=2, max_length=20)
 
     @model_validator(mode="after")
@@ -91,7 +92,7 @@ class SettlementView(StrictModel):
 class RunView(StrictModel):
     item_name: str
     reserve_price: Credits
-    mechanism: Literal["first_price_sealed_bid"]
+    mechanism: MechanismName
     bidders: list[BidderView]
     id: str
     status: Literal["created", "collecting", "closed", "settled"]

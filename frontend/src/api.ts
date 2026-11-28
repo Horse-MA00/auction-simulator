@@ -18,9 +18,12 @@ export type BidderView = Omit<Bidder, 'valuation' | 'budget'> & {
   valuation: number | null;
   budget: number | null;
 };
+export type MechanismName =
+  'first_price_sealed_bid' | 'second_price_sealed_bid' | 'all_pay_sealed_bid';
 export interface RunConfig {
   item_name: string;
   reserve_price: number;
+  mechanism: MechanismName;
   bidders: Bidder[];
 }
 export type RunStatus = 'created' | 'collecting' | 'closed' | 'settled';
@@ -35,7 +38,6 @@ export interface Outcome {
 export interface Run extends Omit<RunConfig, 'bidders'> {
   bidders: BidderView[];
   id: string;
-  mechanism: 'first_price_sealed_bid';
   status: RunStatus;
   round: number;
   created_at: string;
@@ -50,7 +52,7 @@ export interface Run extends Omit<RunConfig, 'bidders'> {
   };
   event_count: number;
 }
-export type RunSummary = Pick<Run, 'id' | 'item_name' | 'status' | 'created_at'>;
+export type RunSummary = Pick<Run, 'id' | 'item_name' | 'mechanism' | 'status' | 'created_at'>;
 export interface AuctionEvent {
   seq: number;
   type: string;

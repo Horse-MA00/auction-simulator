@@ -309,3 +309,107 @@ def test_invalid_credentials_do_not_create_authenticated_session(access):
     )
     assert response.status_code == 401
     assert anonymous.get("/api/auth/me").status_code == 401
+
+
+def make_assigned_run_with(access, mechanism, owners=("alice", "bob")):
+    response = access["clients"]["admin"].post(
+        "/api/runs",
+        json={
+            "item_name": f"Assigned {mechanism} auction",
+            "reserve_price": 10,
+            "mechanism": mechanism,
+            "bidders": [
+                {
+                    "id": "bidder-alice",
+                    "name": "Alice bidder",
+                    "valuation": 1010,
+                    "budget": 1100,
+                    "owner_user_id": access["users"][owners[0]]["id"],
+                },
+                {
+                    "id": "bidder-bob",
+                    "name": "Bob bidder",
+                    "valuation": 2075,
+                    "budget": 2500,
+                    "owner_user_id": access["users"][owners[1]]["id"],
+                },
+            ],
+        },
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def every_alice_read(access, run_id, event_count):
+    """All account-filtered entry points: detail, list, events, replay prefixes and export."""
+    alice = access["clients"]["alice"]
+    reads = [
+        alice.get(f"/api/runs/{run_id}"),
+        alice.get("/api/runs"),
+        alice.get(f"/api/runs/{run_id}/events"),
+        alice.get(f"/api/runs/{run_id}/export"),
+    ]
+    reads += [
+        alice.get(f"/api/runs/{run_id}/replay?through={n}") for n in range(1, event_count + 1)
+    ]
+    assert all(response.status_code == 200 for response in reads)
+    return reads
+
+
+@pytest.mark.parametrize(
+    ("mechanism", "bob_payment", "admin_revenue"),
+    [("second_price_sealed_bid", 808, 808), ("all_pay_sealed_bid", 1660, 2468)],
+)
+def test_other_mechanisms_hide_amounts_that_reveal_another_bid(
+    access, mechanism, bob_payment, admin_revenue
+):
+    run = make_assigned_run_with(access, mechanism)
+    completed = complete(access, run["id"])
+    assert completed["results"]["revenue"] == admin_revenue
+
+    alice_view = access["clients"]["alice"].get(f"/api/runs/{run['id']}").json()
+    assert alice_view["results"]["winner_id"] == "bidder-bob"
+    assert alice_view["results"]["winning_bid"] is None
+    assert alice_view["results"]["revenue"] is None
+    assert [row["bidder_id"] for row in alice_view["results"]["outcomes"]] == ["bidder-alice"]
+    # Bob's bid, valuation, payment and utility, and the all-pay total, never reach Alice.
+    secrets = ("1660", "2075", "2500", "1267", "415", "2468")
+    for response in every_alice_read(access, run["id"], completed["event_count"]):
+        assert not any(value in response.text for value in secrets), response.text
+
+    bob_view = access["clients"]["bob"].get(f"/api/runs/{run['id']}").json()
+    assert bob_view["results"]["winning_bid"] == 1660
+    bob_row = bob_view["results"]["outcomes"][0]
+    assert bob_row["payment"] == bob_payment
+    assert bob_row["utility"] == 2075 - bob_payment
+    if mechanism == "second_price_sealed_bid":
+        # The winner learns its own price, which equals revenue.
+        assert bob_view["results"]["revenue"] == 808
+    else:
+        # All-pay revenue includes Alice's payment, so Bob cannot see it either.
+        assert bob_view["results"]["revenue"] is None
+        assert "2468" not in access["clients"]["bob"].get(f"/api/runs/{run['id']}/export").text
+
+
+def test_all_pay_loser_sees_its_own_payment(access):
+    run = make_assigned_run_with(access, "all_pay_sealed_bid")
+    complete(access, run["id"])
+    alice_row = (
+        access["clients"]["alice"].get(f"/api/runs/{run['id']}").json()["results"]["outcomes"][0]
+    )
+    assert alice_row == {
+        "bidder_id": "bidder-alice",
+        "valuation": 1010,
+        "bid": 808,
+        "payment": 808,
+        "utility": -808,
+        "won": False,
+    }
+
+
+def test_all_pay_revenue_visible_when_account_owns_every_bidder(access):
+    run = make_assigned_run_with(access, "all_pay_sealed_bid", owners=("alice", "alice"))
+    complete(access, run["id"])
+    view = access["clients"]["alice"].get(f"/api/runs/{run['id']}").json()
+    assert view["results"]["revenue"] == 2468
+    assert access["clients"]["bob"].get(f"/api/runs/{run['id']}").status_code == 404

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { RunStatus, RunSummary } from './api';
+import { mechanismInfo } from './AuctionPanels';
 
 const day = new Intl.DateTimeFormat('en', { day: '2-digit', month: 'short', year: 'numeric' });
 
@@ -111,7 +112,12 @@ export default function RunDirectory({
                   </span>
                   <span className="ticket-info">
                     <strong>{item.item_name}</strong>
-                    <time dateTime={item.created_at}>{day.format(new Date(item.created_at))}</time>
+                    <span className="ticket-meta">
+                      {mechanismInfo[item.mechanism]?.short ?? 'Sealed-bid'} ·{' '}
+                      <time dateTime={item.created_at}>
+                        {day.format(new Date(item.created_at))}
+                      </time>
+                    </span>
                   </span>
                   <span className={`state-badge ${item.status}`}>{labels[item.status]}</span>
                   <span className="ticket-action">
