@@ -123,7 +123,7 @@ describe('administrator workbench', () => {
       return respond({}, 404);
     });
     render(<App />);
-    await screen.findByRole('button', { name: 'Create auction →' });
+    await userEvent.click(await screen.findByRole('button', { name: 'New experiment' }));
     await within(screen.getByRole('combobox', { name: 'Bidder 1 account' })).findByRole('option', {
       name: 'alice',
     });
@@ -168,7 +168,7 @@ describe('administrator workbench', () => {
     expect(await screen.findByText('WINNER')).toBeInTheDocument();
     fireEvent.change(screen.getByRole('slider'), { target: { value: '1' } });
     await waitFor(() => expect(screen.queryByText('WINNER')).not.toBeInTheDocument());
-    expect(screen.getByText('REPLAY SNAPSHOT')).toBeInTheDocument();
+    expect(screen.getByText(/REPLAY SNAPSHOT/)).toBeInTheDocument();
     await screen.findAllByText('Waiting');
     await userEvent.click(screen.getByRole('button', { name: 'Return to final result' }));
     expect(await screen.findByText('WINNER')).toBeInTheDocument();
@@ -181,6 +181,7 @@ describe('administrator workbench', () => {
         : respond({ runs: [] }),
     );
     render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'New experiment' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Create auction →' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Bidder names must be unique.');
     expect(screen.getByRole('button', { name: 'Create auction →' })).toBeEnabled();
@@ -198,7 +199,7 @@ describe('administrator workbench', () => {
     await userEvent.click(await screen.findByRole('button', { name: /GPU time allocation/ }));
     await screen.findByText('7 events');
     await userEvent.click(screen.getByRole('button', { name: /New experiment item/ }));
-    expect(await screen.findByText('1 events')).toBeInTheDocument();
+    expect(await screen.findByText('1 event')).toBeInTheDocument();
     expect(screen.queryByText('Auction Settled')).not.toBeInTheDocument();
   });
 
@@ -276,7 +277,7 @@ describe('account sessions', () => {
     await userEvent.type(await screen.findByRole('textbox', { name: 'Username' }), 'researcher');
     await userEvent.type(screen.getByLabelText('Password'), 'administrator-password');
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-    expect(await screen.findByRole('button', { name: 'Create auction →' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'New experiment' })).toBeInTheDocument();
     expect(screen.getByText('Administrator')).toBeInTheDocument();
   });
 

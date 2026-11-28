@@ -1,0 +1,386 @@
+.auction-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.auction-setup {
+  min-width: 0;
+  padding: clamp(1rem, 3vw, 2rem);
+  container-type: inline-size;
+}
+
+.auction-setup h2,
+.auction-setup h3 {
+  color: var(--ink);
+  line-height: 1.15;
+  margin: 0;
+}
+
+.auction-setup h2 {
+  font-size: clamp(1.45rem, 3vw, 2rem);
+  letter-spacing: -0.045em;
+}
+
+.auction-setup h3 {
+  font-size: 1.35rem;
+  letter-spacing: -0.035em;
+}
+
+.auction-setup label {
+  display: block;
+  min-width: 0;
+  font-size: 0.85rem;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.auction-setup input,
+.auction-setup select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 48px;
+  margin: 0.42rem 0 0;
+  padding: 0 0.72rem;
+  border: 1px solid #a5b6b4;
+  border-radius: 5px;
+  background: white;
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.auction-setup__fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  gap: 1rem;
+  margin: 1.25rem 0 1.6rem;
+}
+
+.auction-setup__fields small {
+  font-weight: 400;
+  color: #526965;
+}
+
+.roster-heading,
+.auction-setup__submit {
+  display: flex;
+  gap: 0.8rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.roster-heading {
+  border-top: 1px dashed var(--line);
+  padding-top: 1.15rem;
+}
+
+.roster-rule {
+  margin: 0.55rem 0 1.1rem;
+  max-width: 62ch;
+  color: #47625f;
+  line-height: 1.5;
+  font-size: 0.91rem;
+}
+
+.roster-list {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.roster-ticket {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr) 42px;
+  align-items: stretch;
+  min-inline-size: 0;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--teal);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.roster-ticket__stub {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  align-self: stretch;
+  gap: 0.25rem;
+  border-right: 1px dashed #acc3bb;
+  background: #edf6f1;
+  color: #174b43;
+}
+
+.roster-ticket__stub span,
+.auction-bidder-badge {
+  font-size: 0.65rem;
+  font-weight: 750;
+  letter-spacing: 0.055em;
+  text-transform: uppercase;
+}
+
+.roster-ticket__stub b {
+  font-size: 1.65rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  letter-spacing: -0.055em;
+}
+
+.roster-ticket__fields {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) repeat(2, minmax(0, 1fr));
+  gap: 0.72rem;
+  padding: 1rem;
+}
+
+.roster-owner {
+  grid-column: 1 / -1;
+}
+
+.roster-remove {
+  align-self: start;
+  justify-self: end;
+  display: grid;
+  width: 42px;
+  height: 48px;
+  margin-top: 0.8rem;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: #55706b;
+}
+
+.roster-remove:hover:enabled {
+  color: #9d2c27;
+  background: #fff4f1;
+}
+
+.auction-setup__submit {
+  margin-top: 1.3rem;
+  padding-top: 1.1rem;
+  border-top: 1px dashed var(--line);
+  color: #466560;
+  font-size: 0.91rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.auction-setup .button {
+  min-height: 48px;
+}
+
+.auction-metrics {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin: 1.15rem 0;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.auction-metric {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: clamp(0.8rem, 1.6vw, 1.35rem);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+}
+
+.auction-metric--primary {
+  color: white;
+  background: var(--teal);
+  border-color: var(--teal);
+}
+
+.auction-metric dt {
+  font-size: 0.83rem;
+  line-height: 1.15;
+  font-weight: 650;
+}
+
+.auction-metric dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: clamp(1.4rem, 2.4vw, 2.15rem);
+  line-height: 1.05;
+  font-weight: 750;
+  letter-spacing: -0.05em;
+}
+
+.auction-metric dd.auction-metric__count {
+  font-size: clamp(2.8rem, 5vw, 3.7rem);
+}
+
+.auction-metric dd.auction-metric__winner {
+  font-size: clamp(1.8rem, 3.3vw, 2.7rem);
+}
+
+.auction-metric__count span {
+  font-size: 0.52em;
+  font-weight: 500;
+  color: #d1f4e8;
+}
+
+.auction-metric small {
+  color: #526965;
+  font-size: 0.78rem;
+}
+
+.auction-table-scroll {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.auction-table-scroll:focus-visible {
+  outline: 3px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.auction-table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 39rem;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.9rem;
+}
+
+.auction-table th,
+.auction-table td {
+  padding: 0.8rem;
+  text-align: right;
+  vertical-align: middle;
+  border-bottom: 1px solid #dfe8e4;
+}
+
+.auction-table th:first-child {
+  position: sticky;
+  left: 0;
+  background: #fff;
+  text-align: left;
+  max-width: min(28vw, 12rem);
+  overflow-wrap: anywhere;
+}
+
+.auction-table .auction-table__winner th:first-child {
+  background: #f3faf6;
+}
+
+.auction-table thead th {
+  color: #455d59;
+  background: #f0f5f2;
+  font-weight: 650;
+  font-size: 0.78rem;
+}
+
+.auction-table thead th:first-child {
+  background: #f0f5f2;
+}
+
+.auction-table__bid {
+  font-weight: 650;
+}
+
+.auction-table__name {
+  display: inline;
+}
+
+.auction-table__winner {
+  background: #f3faf6;
+}
+
+.auction-bidder-badge {
+  display: inline-block;
+  vertical-align: middle;
+  margin: 0.15rem 0 0.15rem 0.4rem;
+  padding: 0.22rem 0.38rem;
+  color: #384f52;
+  background: #e6eeee;
+  border-radius: 3px;
+}
+
+.auction-bidder-badge.won {
+  color: #124e3f;
+  background: #d0eddd;
+}
+
+@container (min-width: 820px) {
+  .roster-ticket__fields {
+    grid-template-columns: minmax(0, 1.15fr) repeat(2, minmax(0, 0.8fr)) minmax(0, 1.65fr);
+  }
+  .roster-owner {
+    grid-column: auto;
+  }
+}
+
+@container (max-width: 480px) {
+  .auction-setup__fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .roster-ticket {
+    grid-template-columns: minmax(0, 1fr) 48px;
+  }
+  .roster-ticket__stub {
+    flex-direction: row;
+    justify-content: start;
+    gap: 0.5rem;
+    border: 0;
+    border-bottom: 1px dashed #acc3bb;
+    padding-left: 0.9rem;
+  }
+  .roster-ticket__stub b {
+    font-size: 1.2rem;
+  }
+  .roster-remove {
+    grid-column: 2;
+    grid-row: 1;
+    margin: 0;
+    width: 48px;
+    border-bottom: 1px dashed #acc3bb;
+    background: #edf6f1;
+  }
+  .roster-ticket__fields {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 0.75rem;
+  }
+  .roster-name {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 720px) {
+  .auction-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .auction-metric--primary {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .auction-metric__winner {
+    text-align: right;
+  }
+}

@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { request } from './api';
 import type { Session } from './api';
+import Brand from './Brand';
+import './auth.css';
 
 export default function AuthScreen({
   onAuthenticated,
@@ -15,6 +17,8 @@ export default function AuthScreen({
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const usernameField = useRef<HTMLInputElement>(null);
+  const registering = mode === 'register';
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -28,112 +32,127 @@ export default function AuthScreen({
       setPassword('');
       onAuthenticated(session);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to sign in. Please try again.');
+      setError(cause instanceof Error ? cause.message : 'Unable to continue. Please try again.');
     } finally {
       setBusy(false);
     }
   }
 
+  function switchMode() {
+    setMode(registering ? 'login' : 'register');
+    setPassword('');
+    setError('');
+    usernameField.current?.focus();
+  }
+
   return (
-    <div className="auth-page">
-      <section className="auth-intro">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </span>
-          <span>
-            Auction<span className="brand-light">Lab</span>
-            <small>HAN2601 / RESEARCH SIMULATOR</small>
-          </span>
-        </div>
-        <div>
-          <span className="eyebrow">YOUR AUCTION WORKSPACE</span>
-          <h1>
-            Follow your strategy.
-            <br />
-            Keep your bids private.
-          </h1>
-          <p>
-            Watch scripted bidders compete in reproducible auctions. Your account gives you access
-            to your assigned bidders and their results.
-          </p>
-        </div>
-        <small>Generic Auction Simulator · Final Year Project</small>
-      </section>
-      <main className="auth-main">
-        <form className="auth-card panel" onSubmit={submit}>
-          <span className="eyebrow">
-            {mode === 'login' ? 'WELCOME BACK' : 'JOIN THE EXPERIMENT'}
-          </span>
-          <h2>{mode === 'login' ? 'Sign in to Auction Lab' : 'Create your account'}</h2>
-          <p className="auth-description">
-            {mode === 'login'
-              ? 'Use your account to access the experiment workspace.'
-              : 'Your administrator can assign a scripted bidder to your account.'}
-          </p>
-          {(error || notice) && (
-            <div className="error-banner" role="alert">
-              {error || notice}
+    <div className="access-page">
+      <header className="access-bar">
+        <Brand />
+        <span className="access-project">HAN2601</span>
+      </header>
+      <main className="access-stage">
+        <section className="access-pass" aria-labelledby="access-title">
+          <div className="access-band">
+            <div className="access-band-copy">
+              <span className="access-product">Auction simulator</span>
+              <h1 id="access-title">{registering ? 'Create account' : 'Sign in'}</h1>
             </div>
-          )}
-          <label htmlFor="username">
-            Username
-            <input
-              id="username"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              autoComplete="username"
-              autoCapitalize="none"
-              spellCheck={false}
-              required
-              minLength={3}
-              maxLength={32}
-              pattern="[A-Za-z0-9_-]+"
-              title="3–32 letters, digits, underscores or hyphens"
-              disabled={busy}
-            />
-          </label>
-          <label htmlFor="password">
-            Password
-            <input
-              id="password"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              required
-              minLength={mode === 'register' ? 5 : 1}
-              maxLength={mode === 'register' ? 20 : 128}
-              disabled={busy}
-            />
-          </label>
-          {mode === 'register' && (
-            <p className="field-note">
-              Use 5–20 characters. New accounts are regular users; administrator access is
-              configured separately.
-            </p>
-          )}
-          <button className="button primary" type="submit" disabled={busy}>
-            {busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}
-          </button>
-          <p className="auth-switch">
-            {mode === 'login' ? 'New here?' : 'Already registered?'}{' '}
-            <button
-              type="button"
-              className="text-button"
-              disabled={busy}
-              onClick={() => {
-                setMode(mode === 'login' ? 'register' : 'login');
-                setError('');
-                setPassword('');
-              }}
+            <svg
+              className="access-engraving"
+              viewBox="0 0 160 140"
+              aria-hidden="true"
+              focusable="false"
             >
-              {mode === 'login' ? 'Create an account' : 'Sign in instead'}
+              {Array.from({ length: 16 }, (_, i) => (
+                <ellipse
+                  key={i}
+                  cx="98"
+                  cy="71"
+                  rx="28"
+                  ry="62"
+                  transform={`rotate(${i * 11.25} 98 71)`}
+                />
+              ))}
+              <circle cx="98" cy="71" r="5" />
+            </svg>
+          </div>
+          <form className="access-form" onSubmit={submit} aria-labelledby="access-title">
+            <p className="access-description">
+              {registering
+                ? 'Create a participant account. An administrator can then assign bidders to you.'
+                : 'Sign in to access your auction workspace.'}
+            </p>
+            {(error || notice) && (
+              <div className="error-banner" role="alert">
+                {error || notice}
+              </div>
+            )}
+            <div className="access-field">
+              <label htmlFor="username">Username</label>
+              <input
+                ref={usernameField}
+                id="username"
+                name="username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                required
+                minLength={3}
+                maxLength={32}
+                pattern={'[A-Za-z0-9_\\-]+'}
+                title="3–32 letters, digits, underscores or hyphens"
+                aria-describedby={registering ? 'username-hint' : undefined}
+                disabled={busy}
+              />
+              {registering && (
+                <p className="access-hint" id="username-hint">
+                  3–32 letters, digits, underscores or hyphens.
+                </p>
+              )}
+            </div>
+            <div className="access-field">
+              <label htmlFor="password">Password</label>
+              <input
+                id="password"
+                name="password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete={registering ? 'new-password' : 'current-password'}
+                required
+                minLength={registering ? 5 : 1}
+                maxLength={registering ? 20 : 128}
+                aria-describedby={registering ? 'password-hint' : undefined}
+                disabled={busy}
+              />
+              {registering && (
+                <p className="access-hint" id="password-hint">
+                  Use 5–20 characters.
+                </p>
+              )}
+            </div>
+            <button className="button primary access-submit" type="submit" disabled={busy}>
+              {busy ? 'Please wait…' : registering ? 'Create account' : 'Sign in'}
+              <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path
+                  d="M4 12h15m-6-6 6 6-6 6"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                />
+              </svg>
             </button>
-          </p>
-        </form>
+          </form>
+          <div className="access-stub">
+            <span>{registering ? 'Already registered?' : 'New to Auction Lab?'}</span>
+            <button type="button" onClick={switchMode} disabled={busy}>
+              {registering ? 'Sign in instead' : 'Create an account'}
+            </button>
+          </div>
+        </section>
       </main>
     </div>
   );
