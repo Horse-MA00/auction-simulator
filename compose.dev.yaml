@@ -23,6 +23,9 @@ services:
       - postgres-dev-data:/var/lib/postgresql
       # Runs once, when the volume is empty: creates the auction_test database.
       - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      default:
+        aliases: [auction-dev-postgres]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U auction -d auction"]
       interval: 5s
@@ -39,7 +42,11 @@ services:
       AUCTION_FRONTEND_DIR: /app/frontend/dist
       AUCTION_COOKIE_SECURE: "false"
       AUCTION_ALLOWED_ORIGINS: http://127.0.0.1:${AUCTION_PORT:-8000},http://localhost:${AUCTION_PORT:-8000}
-      AUCTION_SEED_TEST_ADMIN: "true"
+      AUCTION_DEV_POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-auction-dev}
+    command:
+      - sh
+      - -ec
+      - python -m backend.auction_sim.dev_seed && exec uvicorn backend.auction_sim.main:app --host 0.0.0.0 --port 8000
     depends_on:
       postgres:
         condition: service_healthy

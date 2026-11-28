@@ -14,7 +14,7 @@
 - 用 SQLite 或 PostgreSQL 保留帳戶、session 和 event log；重新啟動後可以繼續。
 - 透過 WebSocket 更新事件、逐事件重播，並匯出已完成實驗的 JSON。
 
-預設啟動及 Docker port 都綁定 `127.0.0.1`。沒有預設管理員帳號或密碼。
+預設啟動及 Docker port 都綁定 `127.0.0.1`。一般部署透過 CLI 建立管理員。開發容器另提供本機測試帳號，見下文。
 
 ## 帳戶與權限
 
@@ -167,25 +167,25 @@ Repository 已包含 `render.yaml`，可從 Render 的 **New → Blueprint** 選
 docker compose -f compose.dev.yaml up --build
 ```
 
-開啟 [http://127.0.0.1:8000/admin](http://127.0.0.1:8000/admin)，以 `admin` / `admin` 登入。若本機 8000 port 被佔用（部分 Windows 電腦會保留 7989–8088），在指令前設定 `AUCTION_PORT=8400`，改開 [http://127.0.0.1:8400/admin](http://127.0.0.1:8400/admin)。
+首次用全新資料卷啟動後，開啟 [http://127.0.0.1:8000/admin](http://127.0.0.1:8000/admin)，以 `admin` / `admin` 登入。若本機 8000 port 被佔用（部分 Windows 電腦會保留 7989–8088），在指令前設定 `AUCTION_PORT=8400`，改開 [http://127.0.0.1:8400/admin](http://127.0.0.1:8400/admin)。
 
-只想用容器跑資料庫、在本機用 `uvicorn --reload` 開發時：
+若在本機用 `uvicorn --reload` 開發，先啟動資料庫。第二個指令透過同一個開發網絡建立測試帳戶：
 
 ```bash
-docker compose -f compose.dev.yaml up -d postgres
+docker compose -f compose.dev.yaml up --wait postgres
+docker compose -f compose.dev.yaml run --rm --build --no-deps simulator python -m backend.auction_sim.dev_seed
 ```
 
 PowerShell：
 
 ```powershell
 $env:AUCTION_DATABASE_URL = "postgresql+psycopg://auction:auction-dev@127.0.0.1:5433/auction"
-$env:AUCTION_SEED_TEST_ADMIN = "true"
 uv run uvicorn backend.auction_sim.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
 資料庫只綁定 `127.0.0.1:5433`（可用 `POSTGRES_PORT` 更改），資料保存在 named volume `auction-dev_postgres-dev-data`，`docker compose -f compose.dev.yaml down` 會保留資料，加 `-v` 才會清除。第一次建立 volume 時亦會建立 `auction_test` 資料庫供 PostgreSQL 整合測試使用。
 
-`admin` / `admin` 只用於本機測試：`AUCTION_SEED_TEST_ADMIN` 未設定時不會建立；在 Render 或 `AUCTION_COOKIE_SECURE=true` 的部署中，程式會拒絕啟動。若資料庫已有名為 `admin` 的帳號，啟動時不會更改它。正式部署請使用 `compose.postgres.yaml` 或 `render.yaml`，並以 CLI 建立自己的管理員密碼。
+開發容器在啟動 Web 之前執行 `backend.auction_sim.dev_seed`，它只連線到開發網絡的 `auction-dev-postgres:5432/auction`，並在用戶名已存在時略過建立。一般 Web 啟動不會建立測試帳戶。開發資料卷會保留該測試帳戶，請將此卷專供本機測試。正式部署請使用 `compose.postgres.yaml` 或 `render.yaml`，並以 CLI 建立自己的管理員密碼。
 
 ### SQLite 與正式 PostgreSQL 設定
 
@@ -224,7 +224,6 @@ docker compose -f compose.postgres.yaml exec simulator python -m backend.auction
 | `AUCTION_ALLOWED_ORIGINS` | 逗號分隔的完整 origin；本機預設允許 `localhost`／`127.0.0.1` 的 8000、5173 ports。Render 部署會自動加入 `RENDER_EXTERNAL_URL`，自訂域名在此另外設定 |
 | `POSTGRES_PASSWORD` | `compose.postgres.yaml` 必填；`compose.dev.yaml` 預設 `auction-dev`；本機直接啟動 backend 不使用此變數 |
 | `AUCTION_PORT` | Compose 對外的本機 port，預設 `8000` |
-| `AUCTION_SEED_TEST_ADMIN` | 設為 `true` 時於啟動建立 `admin` / `admin` 管理員；僅限本機測試，Render 或 Secure cookie 部署會拒絕啟動 |
 
 `.env.example` 提供參考值。Docker Compose 會讀 `.env` 進行設定替換；直接啟動的 backend 只讀取 process environment，不會自行載入 `.env`。前後端採同一 origin／Vite proxy，不需要開放 CORS。若透過 HTTPS host 部署，需將該完整 origin 加入允許清單並啟用 Secure cookie。
 

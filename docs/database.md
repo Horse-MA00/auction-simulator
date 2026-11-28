@@ -31,10 +31,10 @@ No automatic migration moves SQLite accounts or experiments into PostgreSQL. Cha
 
 ```bash
 docker compose -f compose.dev.yaml up --build        # application and database
-docker compose -f compose.dev.yaml up -d postgres    # database only
+docker compose -f compose.dev.yaml up --wait postgres    # database only
 ```
 
-The file sets `AUCTION_SEED_TEST_ADMIN=true`. At startup the application then creates an administrator whose username and password are both `admin`, unless an account named `admin` already exists; an existing account is never changed. The flag is off by default. The application refuses to start with it when `RENDER_EXTERNAL_URL` is set or `AUCTION_COOKIE_SECURE` is true, so the well-known password cannot be enabled on the public service.
+The dev container runs `python -m backend.auction_sim.dev_seed` before starting Uvicorn. The fixture connects to `auction-dev-postgres:5432/auction` using the network alias assigned in the dev Compose project. It creates the local administrator `admin` with password `admin` only when that name is available. For a database-only setup, run `docker compose -f compose.dev.yaml run --rm --build --no-deps simulator python -m backend.auction_sim.dev_seed` after starting PostgreSQL. Ordinary application startup never seeds an account. Use the dev volume only for local testing because its accounts persist across restarts.
 
 When its volume is first created, the container also runs `docker/postgres/init/01-create-test-database.sql`, which creates the `auction_test` database for the integration tests below. Initialization scripts do not run again on an existing volume; remove the volume with `docker compose -f compose.dev.yaml down -v` to recreate it.
 
@@ -47,7 +47,7 @@ docker compose -f compose.postgres.yaml up --build
 docker compose -f compose.postgres.yaml exec simulator python -m backend.auction_sim.admin create admin
 ```
 
-The application is published only at `127.0.0.1:8000`. PostgreSQL has no published host port and is reached through the private Compose network. The database and account password configured by the PostgreSQL image are separate from application user passwords.
+The application binds to loopback. Its host port defaults to 8000 and can be changed with `AUCTION_PORT`. PostgreSQL has no published host port and is reached through the private Compose network. The database and account password configured by the PostgreSQL image are separate from application user passwords.
 
 PostgreSQL 18 stores data under a versioned directory beneath `/var/lib/postgresql`, so the named volume mounts that parent directory. This follows the [official PostgreSQL Docker image guidance](https://hub.docker.com/_/postgres). Do not reuse the older `/var/lib/postgresql/data` mount convention for this configuration.
 
