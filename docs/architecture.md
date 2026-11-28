@@ -1,6 +1,6 @@
 # Architecture
 
-The implementation is a modular Python service and a React client. It executes one item and one sealed-bid round per run, with a first-price, second-price or all-pay payment rule selected per run. Registered accounts are authorized as administrators or ordinary users. The simulator has no dependency on an LLM provider.
+The implementation is a modular Python service and a React client. It supports three single-item sealed-bid formats, English, Dutch and Japanese single-item auctions, and sealed XOR package auctions. Registered accounts act as administrators or participants, and programmed agents submit the auction actions.
 
 ```text
 React administrator / participant UI
@@ -12,7 +12,7 @@ FastAPI authentication and account authorization
 Receiver and synchronizer ← Scripted auctioneer / scripted bidders
     │ validate sender, session, round, order and action
     ▼
-Deterministic sealed-bid mechanism rules (first-price / second-price / all-pay)
+Deterministic mechanism rules and settlement
     │ snapshot + ordered events in one transaction
     ▼
 SQLAlchemy store (SQLite or PostgreSQL)
@@ -29,7 +29,7 @@ The **authentication service** stores Argon2id password hashes and opaque sessio
 
 The **access projection** applies the same ownership policy to ordinary reads, lists, events, replay, export and WebSockets. It removes other bidders' private fields before serialization. The administrator view includes all bidder data, including live sealed bids, for experiment inspection. That operator privilege is never added to a scripted bidder's observation.
 
-The **scripted auctioneer** opens a round, closes it after all bidders have responded and requests settlement. Each **scripted bidder** receives an observation limited to its own valuation and budget, the auction rules and the current phase. It submits `valuation * 4 // 5`, or abstains if it cannot afford that amount. It cannot read another bidder's valuation, budget or sealed bid through this interface.
+The **scripted auctioneer** follows the scheduled mechanism control action. The **scripted bidder** selects a strategy from its configured role and receives only its own private inputs and the mechanism's public observation. Each bidder can use a different strategy in a private-value run. In the three-bidder Japanese common-value benchmark, the cohort shares a policy so that participants can interpret each other's observed exits.
 
 The **receiver** is the only path for agent actions. It checks a message against the actor bound by the orchestrator, the run and the current phase. It rejects unknown senders, stale rounds, duplicate/conflicting messages and illegal actions. Invalid messages are recorded without advancing the auction state. Retries of the same message are idempotent.
 
@@ -41,7 +41,7 @@ The **rule engine** (`engine.py`) dispatches on the run's `mechanism` to a mecha
 | `second_price_sealed_bid` | The larger of the reserve and the highest other submitted bid | 0 |
 | `all_pay_sealed_bid` | Its own bid | Their own submitted bids, including bids below the reserve and when there is no sale; abstentions pay 0 |
 
-Revenue is the sum of payments and utility is `valuation × won − payment`. The engine does not depend on HTTP, WebSockets or an LLM. A run can end without a winner. Adding a mechanism means adding its schema name and a mechanism object; the receiver, store and replay reducer are unchanged. Dynamic formats will need their own scheduling and phases rather than the sealed-bid lifecycle.
+Revenue is the sum of payments. Utility is the realized value of the allocation less payment, with a value of zero for no allocation. `dynamic.py` extends scheduling with price steps and public state, and `combinatorial.py` solves sealed XOR allocations exactly using an occupied-items bitmask. Each mechanism defines legal actions, transitions, settlement, and public event payloads through the mechanism interface. The receiver persists committed transitions, and replay applies the same mechanism without calling agents.
 
 The **store** uses SQLAlchemy with SQLite or PostgreSQL and saves the authoritative snapshot and event history atomically. SQLite uses `BEGIN IMMEDIATE`; PostgreSQL locks the run row during mutations so requests cannot settle one run twice. PostgreSQL read transactions use a consistent snapshot for state and event projection. No WebSocket connection owns the run: disconnecting the UI does not discard committed progress.
 
@@ -57,14 +57,14 @@ The **replay reducer** reconstructs a run at an event sequence number without re
 | `closed` | Auctioneer settles | `settled` |
 | `settled` | No further auction actions | Existing result returned by progression API |
 
-The orchestrator calls bidders sequentially to provide a simple synchronous baseline. This is still a sealed-bid mechanism: later bidders do not observe earlier bids. Sequential processing must not grant an information advantage. Response order and tie-breaking order are explicit and deterministic.
+The table describes the sealed-bid lifecycle. Sealed and XOR submissions are collected without showing the previous bidder's action to the next one. English raises are published immediately, and a new raise starts another response cycle. Dutch and Japanese prices remain frozen while scheduled bidders respond. The auctioneer resolves those responses as a group and publishes a single tick outcome before the next price. Persisted events carry the round in which the action occurred.
 
 ## Information access
 
 There are three separate boundaries:
 
 1. An administrator can inspect all persisted runs, configure bidder ownership, and advance the scripted experiment. Administrative inspection includes live bids.
-2. An ordinary account can inspect only runs containing an assigned bidder. It sees its own bidders' valuations, budgets, submitted bids and result rows. Other bidders' valuations and budgets are `null`, their bids and outcomes are omitted, and the mechanism hides any amount that would reveal another bidder's bid: another winner's `winning_bid`; first- and second-price revenue unless the account owns the winner (second-price revenue equals the runner-up bid or reserve); and all-pay revenue unless the account owns every bidder (it is the sum of all bids). The winner identity and public phase information remain visible.
+2. An ordinary account can inspect only runs containing an assigned bidder. Its own bidders' inputs, submissions and outcome rows are visible. An open auction shares its resolved public prices and actions with all assigned viewers. For sealed auctions, other bidders' inputs and submissions stay private. First- and second-price revenue is hidden unless the account owns the winner. All-pay and XOR revenue is hidden unless the account owns every bidder. The XOR allocation identifies winning bidders and their items, while winning amounts stay in authorized outcome rows.
 3. Each scripted bidder receives only its own private fields and permitted public information from the agent observation interface. It does not inherit its owner's or an administrator's view.
 
 Event payloads are projected by an explicit allowlist. Rejected raw messages are redacted for ordinary users even if the actor is theirs, because their payloads may contain arbitrary data. Replay reconstructs an event prefix before projection so a later settlement does not leak into an earlier state. Exports require a settled run and retain the caller's access restrictions. WebSocket authentication is checked again during streaming so logout or expiry closes the connection.
@@ -77,4 +77,4 @@ New strategies should implement the same observation-to-action interface. A futu
 
 The built-in v0 agents finish immediately, so the runner calls them inside the database transaction. A future network-based agent must make its request outside that transaction, then revalidate the expected phase and actor when its response returns. Holding the run/database lock during an LLM request would block progress; this runner must be extended before adding remote providers.
 
-Additional auction mechanisms require their own action rules, information disclosure policies, settlement tests and, for dynamic auctions, round/turn transitions. The sealed-bid state machine should not be presented as a complete generic implementation of English, Dutch or Japanese auctions. Integer credits avoid floating-point payment errors in v0; future currency support should preserve fixed-point arithmetic.
+Integer credits make settlement exact. Analytical bidding strategies and the common-value clock are discretized benchmarks, with outcome differences at ties and price steps. New formats should define their legal transitions and public events alongside settlement tests.

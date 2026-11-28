@@ -208,11 +208,14 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def users(viewer: dict = Depends(administrator)):
         return {"users": auth.list_users()}
 
-    @app.get("/api/runs", response_model=RunsResponse)
+    @app.get("/api/runs", response_model=RunsResponse, response_model_exclude_unset=True)
     def runs(viewer: dict = Depends(user)):
         return {"runs": receiver.list_runs(viewer)}
 
-    @app.post("/api/runs", status_code=201, response_model=RunView)
+    @app.post(
+        "/api/runs", status_code=201,
+        response_model=RunView, response_model_exclude_unset=True,
+    )
     def create_run(config: RunConfig, viewer: dict = Depends(admin_mutation)):
         known = {account["id"] for account in auth.list_users()}
         if any(
@@ -221,15 +224,21 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(422, "Assigned bidder account does not exist")
         return receiver.create(config, viewer)
 
-    @app.get("/api/runs/{run_id}", response_model=RunView)
+    @app.get("/api/runs/{run_id}", response_model=RunView, response_model_exclude_unset=True)
     def get_run(run_id: str, viewer: dict = Depends(user)):
         return receiver.get(run_id, viewer)
 
-    @app.post("/api/runs/{run_id}/advance", response_model=RunView)
+    @app.post(
+        "/api/runs/{run_id}/advance",
+        response_model=RunView, response_model_exclude_unset=True,
+    )
     def advance(run_id: str, viewer: dict = Depends(admin_mutation)):
         return receiver.advance(run_id, viewer)
 
-    @app.post("/api/runs/{run_id}/execute", response_model=RunView)
+    @app.post(
+        "/api/runs/{run_id}/execute",
+        response_model=RunView, response_model_exclude_unset=True,
+    )
     def execute(run_id: str, viewer: dict = Depends(admin_mutation)):
         return receiver.execute(run_id, viewer)
 
@@ -239,7 +248,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     ):
         return {"events": receiver.events(run_id, after, viewer)}
 
-    @app.get("/api/runs/{run_id}/replay", response_model=RunView)
+    @app.get("/api/runs/{run_id}/replay", response_model=RunView, response_model_exclude_unset=True)
     def replay(
         run_id: str,
         through: int | None = Query(default=None, ge=1, le=2**63 - 1),

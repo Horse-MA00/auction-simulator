@@ -3,7 +3,9 @@ import { ApiError, credits, humanize, request, SESSION_EXPIRED, setCsrfToken } f
 import type { AuctionEvent, Run, RunConfig, RunSummary, Session, User } from './api';
 import AuthScreen from './AuthScreen';
 import Brand from './Brand';
-import { Setup, Metrics, BidderResults, mechanismInfo } from './AuctionPanels';
+import { Metrics, BidderResults } from './AuctionPanels';
+import { Setup } from './AuctionSetup';
+import { isOpenAuction, mechanismInfo } from './auction-options';
 import RunDirectory from './RunDirectory';
 
 const statusLabel: Record<Run['status'], string> = {
@@ -302,30 +304,33 @@ function Workbench({
     }
   }
 
-  const advance = useCallback(async () => {
-    const id = activeId.current;
-    if (!id || !isAdmin) return;
-    setBusy(true);
-    setError('');
-    try {
-      const next = await request<Run>(`/runs/${id}/advance`, { method: 'POST' });
-      if (activeId.current !== id) return;
-      setRun(next);
-      if (next.status === 'settled') setPlaying(false);
-      await refresh(id);
-    } catch (e) {
-      setError(errorText(e));
-      setPlaying(false);
-    } finally {
-      setBusy(false);
-    }
-  }, [refresh, isAdmin]);
+  const progressRun = useCallback(
+    async (action: 'advance' | 'execute') => {
+      const id = activeId.current;
+      if (!id || !isAdmin) return;
+      setBusy(true);
+      setError('');
+      try {
+        const next = await request<Run>(`/runs/${id}/${action}`, { method: 'POST' });
+        if (activeId.current !== id) return;
+        setRun(next);
+        if (next.status === 'settled') setPlaying(false);
+        await refresh(id);
+      } catch (e) {
+        setError(errorText(e));
+        setPlaying(false);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refresh, isAdmin],
+  );
 
   useEffect(() => {
     if (!playing || busy || !run || run.status === 'settled' || replayThrough !== null) return;
-    const timer = setTimeout(() => void advance(), 600);
+    const timer = setTimeout(() => void progressRun('advance'), 600);
     return () => clearTimeout(timer);
-  }, [playing, busy, run, replayThrough, advance]);
+  }, [playing, busy, run, replayThrough, progressRun]);
 
   async function seek(through: number) {
     if (!run) return;
@@ -484,12 +489,26 @@ function Workbench({
                       <span className="section-label">Mechanism</span>
                       <strong>{mechanismInfo[run.mechanism].label}</strong>
                     </div>
-                    <div>
-                      <span className="section-label">Reserve price</span>
-                      <strong>{credits(run.reserve_price)} credits</strong>
-                    </div>
+                    {run.mechanism === 'xor_combinatorial' ? (
+                      <div>
+                        <span className="section-label">Items on offer</span>
+                        <strong>{(run.items ?? []).map(({ name }) => name).join(', ')}</strong>
+                        {run.reserve_price > 0 && (
+                          <small>Package reserve {credits(run.reserve_price)} credits</small>
+                        )}
+                      </div>
+                    ) : (
+                      <div>
+                        <span className="section-label">Reserve price</span>
+                        <strong>{credits(run.reserve_price)} credits</strong>
+                      </div>
+                    )}
                     <span className={`state-badge ${shown?.status ?? ''}`}>
-                      {shown ? statusLabel[shown.status] : 'Loading snapshot…'}
+                      {shown
+                        ? isOpenAuction(shown.mechanism) && shown.status === 'collecting'
+                          ? `Bidding · round ${shown.round}`
+                          : statusLabel[shown.status]
+                        : 'Loading snapshot…'}
                     </span>
                   </div>
                   <div className="phase-track" aria-label="Auction progress">
@@ -520,7 +539,7 @@ function Workbench({
                           disabled={
                             busy || playing || run.status === 'settled' || replayThrough !== null
                           }
-                          onClick={() => void advance()}
+                          onClick={() => void progressRun('advance')}
                         >
                           Step once →
                         </button>
@@ -533,6 +552,17 @@ function Workbench({
                         >
                           {playing ? 'Pause' : 'Auto-play'}
                         </button>
+                        {isOpenAuction(run.mechanism) && (
+                          <button
+                            className="button secondary"
+                            disabled={
+                              busy || playing || run.status === 'settled' || replayThrough !== null
+                            }
+                            onClick={() => void progressRun('execute')}
+                          >
+                            Run to end
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -549,8 +579,10 @@ function Workbench({
                   )}
                   <p className="observer-note">
                     {isAdmin
-                      ? 'Administrator view: all submitted bids, valuations, budgets and results are visible. Scripted bidders still receive only their own private information.'
-                      : 'Participant view: only your assigned bidders’ private values, bids and results are visible. Other bidders’ amounts remain private, including after settlement.'}
+                      ? 'Administrator view: all submitted actions, private bidder values and results are visible.'
+                      : isOpenAuction(run.mechanism)
+                        ? 'Participant view: this auction’s public actions are visible. Private values and budgets are limited to your assigned bidders.'
+                        : 'Participant view: your assigned bidders’ private values, bids and payments are visible.'}
                   </p>
                 </section>
 
@@ -611,6 +643,9 @@ function Workbench({
                           <div>
                             <strong>{humanize(event.type)}</strong>
                             <span className="event-actor">{event.actor}</span>
+                            {isOpenAuction(run.mechanism) && (
+                              <span className="event-actor">Round {event.round}</span>
+                            )}
                           </div>
                           <p>{describeEvent(event)}</p>
                         </div>

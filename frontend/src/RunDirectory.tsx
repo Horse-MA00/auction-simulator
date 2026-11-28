@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { RunStatus, RunSummary } from './api';
-import { mechanismInfo } from './AuctionPanels';
+import { mechanismInfo } from './auction-options';
 
 const day = new Intl.DateTimeFormat('en', { day: '2-digit', month: 'short', year: 'numeric' });
 

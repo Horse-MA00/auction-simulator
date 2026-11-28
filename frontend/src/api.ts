@@ -4,7 +4,28 @@ export interface Bidder {
   valuation: number;
   budget: number;
   owner_user_id?: string | null;
+  strategy?: BidderStrategy;
+  bundle_values?: BundleValue[];
+  signal?: number;
 }
+export interface Item {
+  id: string;
+  name: string;
+}
+export interface BundleValue {
+  item_ids: string[];
+  amount: number;
+}
+export type BidderStrategy =
+  | 'fixed_80'
+  | 'truthful'
+  | 'equilibrium'
+  | 'robust'
+  | 'value_threshold'
+  | 'bundle_80'
+  | 'bundle_truthful'
+  | 'signal_update'
+  | 'signal_fixed';
 export interface User {
   id: string;
   username: string;
@@ -14,17 +35,35 @@ export interface Session {
   user: User;
   csrf_token: string;
 }
-export type BidderView = Omit<Bidder, 'valuation' | 'budget'> & {
+export type BidderView = Omit<
+  Bidder,
+  'valuation' | 'budget' | 'strategy' | 'bundle_values' | 'signal'
+> & {
   valuation: number | null;
   budget: number | null;
+  strategy?: BidderStrategy | null;
+  bundle_values?: BundleValue[] | null;
+  signal?: number | null;
 };
 export type MechanismName =
-  'first_price_sealed_bid' | 'second_price_sealed_bid' | 'all_pay_sealed_bid';
+  | 'first_price_sealed_bid'
+  | 'second_price_sealed_bid'
+  | 'all_pay_sealed_bid'
+  | 'english_auction'
+  | 'dutch_auction'
+  | 'japanese_auction'
+  | 'xor_combinatorial';
 export interface RunConfig {
   item_name: string;
   reserve_price: number;
   mechanism: MechanismName;
   bidders: Bidder[];
+  value_max?: number | null;
+  start_price?: number | null;
+  price_step?: number | null;
+  max_price?: number | null;
+  items?: Item[] | null;
+  value_model?: 'private' | 'common_value_average';
 }
 export type RunStatus = 'created' | 'collecting' | 'closed' | 'settled';
 export interface Outcome {
@@ -34,6 +73,11 @@ export interface Outcome {
   payment: number;
   utility: number;
   won: boolean;
+  allocated_items?: string[] | null;
+}
+export interface Allocation {
+  bidder_id: string;
+  item_ids: string[];
 }
 export interface Run extends Omit<RunConfig, 'bidders'> {
   bidders: BidderView[];
@@ -44,11 +88,16 @@ export interface Run extends Omit<RunConfig, 'bidders'> {
   updated_at: string;
   responded: string[];
   bids: Record<string, number> | null;
+  package_bids?: Record<string, BundleValue[]> | null;
+  current_price?: number | null;
+  active_bidders?: string[] | null;
+  leader_id?: string | null;
   results: null | {
     winner_id: string | null;
     winning_bid: number | null;
     revenue: number | null;
     outcomes: Outcome[];
+    allocations?: Allocation[] | null;
   };
   event_count: number;
 }

@@ -95,7 +95,10 @@ def utilities(run):
 
 
 def test_every_schema_mechanism_has_rules():
-    assert set(MECHANISMS) == {FIRST, SECOND, ALL_PAY}
+    assert set(MECHANISMS) == {
+        FIRST, SECOND, ALL_PAY,
+        "english_auction", "dutch_auction", "japanese_auction", "xor_combinatorial",
+    }
 
 
 def test_mechanism_defaults_to_first_price_and_rejects_unknown_names(client):
@@ -103,6 +106,57 @@ def test_mechanism_defaults_to_first_price_and_rejects_unknown_names(client):
     config = configuration()
     config["mechanism"] = "english_ascending"
     assert client.post("/api/runs", json=config).status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("mechanism", "expected"),
+    [
+        (FIRST, {"alpha": 80, "bravo": 80, "charlie": 90}),
+        (SECOND, {"alpha": 80, "bravo": 120, "charlie": 90}),
+        (ALL_PAY, {"alpha": 80, "bravo": 51, "charlie": 90}),
+    ],
+)
+def test_per_bidder_strategies_drive_real_execution(client, mechanism, expected):
+    config = configuration()
+    config.update(mechanism=mechanism, value_max=150)
+    config["bidders"][1]["strategy"] = "equilibrium"
+    config["bidders"][2]["strategy"] = "truthful"
+    run = create_run(client, config)
+    assert execute(client, run["id"])["bids"] == expected
+
+
+def test_uniform_equilibrium_rejects_an_incompatible_reserve(client):
+    config = configuration()
+    config.update(reserve_price=50, value_max=150)
+    config["bidders"][0]["strategy"] = "equilibrium"
+    assert client.post("/api/runs", json=config).status_code == 422
+
+
+def test_robust_bid_is_deterministic_and_budget_feasible(client):
+    config = configuration()
+    config.update(reserve_price=5, value_max=150)
+    config["bidders"][0].update(strategy="robust", budget=55)
+    runs = [execute(client, create_run(client, config)["id"]) for _ in range(2)]
+    bid = runs[0]["bids"]["alpha"]
+    assert 5 <= bid <= 55
+    assert runs[0]["bids"] == runs[1]["bids"]
+
+
+@pytest.mark.parametrize(("strategy", "price"), [("signal_update", 55), ("signal_fixed", 63)])
+def test_scripted_japanese_common_value_benchmark(client, strategy, price):
+    config = configuration()
+    config.update(
+        mechanism="japanese_auction",
+        value_model="common_value_average",
+        price_step=1,
+        max_price=100,
+    )
+    for bidder, signal in zip(config["bidders"], (15, 75, 80), strict=True):
+        bidder.update(valuation=1, budget=100, strategy=strategy, signal=signal)
+    completed = execute(client, create_run(client, config)["id"])
+    assert completed["results"]["winner_id"] == "charlie"
+    assert completed["results"]["winning_bid"] == price
+    assert outcomes(completed)["charlie"]["utility"] == 56 - price
 
 
 @pytest.mark.parametrize(

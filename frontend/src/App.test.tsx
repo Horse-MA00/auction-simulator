@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
+import { Setup } from './AuctionSetup';
 import type { AuctionEvent, Run, Session } from './api';
 
 const admin: Session = {
@@ -165,12 +166,65 @@ describe('administrator workbench', () => {
     expect(
       screen.getByText(/the higher of the reserve and the next-highest bid/),
     ).toBeInTheDocument();
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'Bidder 1 strategy' }),
+      'truthful',
+    );
     await userEvent.click(screen.getByRole('button', { name: 'Create auction →' }));
     expect(await screen.findByText('Second-price sealed-bid')).toBeInTheDocument();
     const call = fetchMock.mock.calls.find(
       ([url, options]) => url === '/api/runs' && options?.method === 'POST',
     );
-    expect(JSON.parse(call?.[1]?.body as string).mechanism).toBe('second_price_sealed_bid');
+    expect(JSON.parse(call?.[1]?.body as string)).toMatchObject({
+      mechanism: 'second_price_sealed_bid',
+      bidders: [{ strategy: 'truthful' }, expect.any(Object), expect.any(Object)],
+    });
+  });
+
+  it('creates a common-value Japanese run with three private signals and a shared strategy', async () => {
+    const create = vi.fn();
+    render(<Setup onCreate={create} busy={false} users={[]} />);
+    await userEvent.selectOptions(screen.getByLabelText('Auction format'), 'japanese_auction');
+    await userEvent.selectOptions(screen.getByLabelText('Value model'), 'common_value_average');
+    await userEvent.selectOptions(screen.getByLabelText('Common-value strategy'), 'signal_fixed');
+    expect(screen.getByRole('button', { name: /add bidder/i })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Create auction →' }));
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mechanism: 'japanese_auction',
+        value_model: 'common_value_average',
+        reserve_price: 0,
+        price_step: 1,
+        max_price: 100,
+        bidders: [15, 75, 80].map((signal) =>
+          expect.objectContaining({ signal, strategy: 'signal_fixed' }),
+        ),
+      }),
+    );
+  });
+
+  it('sends distinct XOR item IDs and private package values from the auction form', async () => {
+    const create = vi.fn();
+    render(<Setup onCreate={create} busy={false} users={[]} />);
+    await userEvent.selectOptions(screen.getByLabelText('Auction format'), 'xor_combinatorial');
+    await userEvent.click(screen.getByRole('button', { name: 'Create auction →' }));
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mechanism: 'xor_combinatorial',
+        reserve_price: 0,
+        items: [
+          { id: 'item_1', name: 'Item A' },
+          { id: 'item_2', name: 'Item B' },
+        ],
+        bidders: [
+          expect.objectContaining({
+            bundle_values: [{ item_ids: ['item_1', 'item_2'], amount: 100 }],
+          }),
+          expect.objectContaining({ bundle_values: [{ item_ids: ['item_1'], amount: 60 }] }),
+          expect.objectContaining({ bundle_values: [{ item_ids: ['item_2'], amount: 60 }] }),
+        ],
+      }),
+    );
   });
 
   it('shows all-pay losing payments and negative surplus to the administrator', async () => {
@@ -300,6 +354,27 @@ describe('administrator workbench', () => {
 });
 
 describe('participant permissions', () => {
+  it('shows a public English bid while keeping the bidder’s valuation and budget private', async () => {
+    const englishRun: Run = {
+      ...userRun,
+      mechanism: 'english_auction',
+      status: 'collecting',
+      current_price: 940,
+      leader_id: 'bidder_2',
+      round: 3,
+      bids: { bidder_2: 940 },
+      results: null,
+    };
+    mockFetch(runRoutes(englishRun), alice);
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: /GPU time allocation/ }));
+    expect(await screen.findByText('Bidding · round 3')).toBeInTheDocument();
+    const birch = screen.getByRole('row', { name: /Birch/ });
+    expect(within(birch).getByText('940')).toBeInTheDocument();
+    expect(within(birch).getByText('LEADING')).toBeInTheDocument();
+    expect(within(birch).getAllByText('Private')).toHaveLength(4);
+  });
+
   it('shows only own private amounts and no administrative controls', async () => {
     mockFetch(runRoutes(userRun), alice);
     render(<App />);

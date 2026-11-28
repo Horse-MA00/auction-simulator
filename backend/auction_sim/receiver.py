@@ -6,7 +6,7 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from .access import account_event, account_view, can_access, require_access, require_admin
-from .agents import FixedFractionBidder, ScriptedAuctioneer, observe
+from .agents import ScriptedAuctioneer, ScriptedBidder, observe
 from .engine import (
     InvalidAction,
     next_actor,
@@ -14,14 +14,14 @@ from .engine import (
     reduce_event,
     validate_action,
 )
-from .models import Message, RunConfig
+from .models import DYNAMIC_MECHANISMS, Message, RunConfig
 from .storage import Store, timestamp
 
 
 class Receiver:
     def __init__(self, store: Store):
         self.store = store
-        self.bidder = FixedFractionBidder()
+        self.bidder = ScriptedBidder()
         self.auctioneer = ScriptedAuctioneer()
 
     def create(self, config: RunConfig, viewer: dict | None = None) -> dict:
@@ -39,7 +39,7 @@ class Receiver:
                 "auction_created",
                 "system",
                 {
-                    "config": config.model_dump(),
+                    "config": config.model_dump(exclude_none=True),
                     "session_id": run_id,
                 },
             )
@@ -142,12 +142,23 @@ class Receiver:
             return account_view(self.store.state(conn, run_id), viewer)
 
     def execute(self, run_id: str, viewer: dict | None = None) -> dict:
-        # Max bidders 20 + open, close, settle. Each step is durably committed for WS/restart.
-        for _ in range(24):
+        require_admin(viewer)
+        initial = self.get(run_id, viewer)
+        bidders = len(initial["bidders"])
+        mechanism = initial["mechanism"]
+        if mechanism in DYNAMIC_MECHANISMS:
+            step = initial["price_step"]
+            upper = initial["start_price"] if mechanism == "dutch_auction" else initial["max_price"]
+            distance = upper - initial["reserve_price"]
+            ticks = 1 + (distance + step - 1) // step
+            limit = 3 + (ticks + 1) * (bidders + 1)
+        else:
+            limit = bidders + 3
+        for _ in range(limit):
             state = self.advance(run_id, viewer)
             if state["status"] == "settled":
                 return state
-        raise RuntimeError("Run exceeded the v0 step bound")
+        raise RuntimeError("Run exceeded the selected mechanism's step bound")
 
     def events(self, run_id: str, after: int = 0, viewer: dict | None = None) -> list[dict]:
         with self.store.reader() as conn:

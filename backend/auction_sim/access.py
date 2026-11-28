@@ -4,6 +4,7 @@ from copy import deepcopy
 
 from .engine import next_actor, public_event, public_view
 from .mechanisms import mechanism_for
+from .models import DYNAMIC_MECHANISMS
 
 
 def is_admin(viewer: dict) -> bool:
@@ -32,7 +33,7 @@ def require_admin(viewer: dict | None):
 
 def bidder_views(bidders: list[dict], owned: set[str]) -> list[dict]:
     return [
-        deepcopy(b)
+        {"owner_user_id": None, **deepcopy(b)}
         if b["id"] in owned
         else {
             "id": b["id"],
@@ -59,12 +60,21 @@ def account_view(state: dict, viewer: dict | None) -> dict:
     if viewer is None:
         return public_view(state)
     view = deepcopy(state)
+    view.pop("dynamic", None)
+    view.setdefault("mechanism", "first_price_sealed_bid")
     view["next_actor"] = next_actor(state)
     if is_admin(viewer):
+        for bidder in view["bidders"]:
+            bidder.setdefault("owner_user_id", None)
         return view
     owned = owned_bidders(state, viewer)
     view["bidders"] = bidder_views(state["bidders"], owned)
-    view["bids"] = {key: value for key, value in state["bids"].items() if key in owned}
+    if view["mechanism"] not in DYNAMIC_MECHANISMS:
+        view["bids"] = {key: value for key, value in state["bids"].items() if key in owned}
+    if "package_bids" in state:
+        view["package_bids"] = {
+            key: value for key, value in view["package_bids"].items() if key in owned
+        }
     view["results"] = settlement_view(state, state["results"], owned)
     return view
 
@@ -78,22 +88,29 @@ def account_event(event: dict, state: dict, viewer: dict | None) -> dict:
         return view
     owned = owned_bidders(state, viewer)
     kind, payload = event["type"], event["payload"]
+    public_dynamic = mechanism_for(state).public_event_payload(event)
     # Message IDs originate at the agent boundary and may contain arbitrary submitted text.
     view["message_id"] = None
     # Use an allowlist so a future event cannot accidentally expose arbitrary private fields.
     if kind == "auction_created":
         config = payload["config"]
+        public_fields = (
+            "items", "value_max", "start_price", "max_price", "price_step", "value_model",
+        )
         view["payload"] = {
             "session_id": payload["session_id"],
             "config": {
                 "item_name": config["item_name"],
                 "reserve_price": config["reserve_price"],
-                "mechanism": config["mechanism"],
+                "mechanism": config.get("mechanism", "first_price_sealed_bid"),
                 "bidders": bidder_views(config["bidders"], owned),
+                **{key: config[key] for key in public_fields if key in config},
             },
         }
     elif kind == "auction_settled":
         view["payload"] = {"results": settlement_view(state, payload["results"], owned)}
+    elif public_dynamic is not None:
+        view["payload"] = public_dynamic
     elif kind == "auction_opened":
         view["payload"] = {"reserve_price": payload["reserve_price"]}
     elif kind == "auction_closed":
@@ -102,6 +119,10 @@ def account_event(event: dict, state: dict, viewer: dict | None) -> dict:
         view["payload"] = {"bidder_id": event["actor"], "amount": payload["amount"]}
     elif kind == "bidder_abstained" and event["actor"] in owned:
         view["payload"] = {"bidder_id": event["actor"], "reason": payload["reason"]}
+    elif kind == "clock_response" and event["actor"] in owned:
+        view["payload"] = {"bidder_id": event["actor"], "decision": payload["decision"]}
+    elif kind == "package_bids_submitted" and event["actor"] in owned:
+        view["payload"] = {"bidder_id": event["actor"], "bids": deepcopy(payload["bids"])}
     else:
         # Rejected messages may contain arbitrary raw values, even when the sender is ours.
         view["payload"] = {"bidder_id": event["actor"], "redacted": True}

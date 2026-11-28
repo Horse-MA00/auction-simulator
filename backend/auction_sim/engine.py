@@ -7,7 +7,7 @@ No HTTP, database or model-provider calls. The rules for each auction format liv
 from copy import deepcopy
 
 from .mechanisms import InvalidAction, mechanism_for
-from .models import Message
+from .models import DYNAMIC_MECHANISMS, Message
 
 __all__ = [
     "InvalidAction",
@@ -55,13 +55,18 @@ def reduce_event(state: dict | None, event: dict) -> dict:
         mechanism_for(state).apply(state, kind, payload)
     state["event_count"] = event["seq"]
     state["updated_at"] = event["created_at"]
+    state.setdefault("mechanism", "first_price_sealed_bid")
     return state
 
 
 def public_view(state: dict) -> dict:
     view = deepcopy(state)
-    if view["status"] != "settled":
+    view.pop("dynamic", None)
+    if view["status"] != "settled" and state.get("mechanism") not in DYNAMIC_MECHANISMS:
         view["bids"] = None
+        if "package_bids" in view:
+            view["package_bids"] = None
+    view.setdefault("mechanism", "first_price_sealed_bid")
     view["next_actor"] = next_actor(state)
     return view
 

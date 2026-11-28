@@ -195,7 +195,7 @@ class Store:
             "seq": state["event_count"] + 1 if state else 1,
             "type": kind,
             "actor": actor,
-            "round": 1,
+            "round": state["round"] if state else 1,
             "visibility": visibility,
             "payload": payload,
             "message_id": message_id,

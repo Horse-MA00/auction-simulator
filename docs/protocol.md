@@ -59,9 +59,17 @@ An administrator creates a run with integer credits. `owner_user_id` is optional
 }
 ```
 
-`mechanism` is optional and is one of `first_price_sealed_bid` (default), `second_price_sealed_bid` or `all_pay_sealed_bid`; any other value returns 422. The payment rules are listed in [architecture](architecture.md#responsibilities). A run progresses through `created`, `collecting`, `closed` and `settled`. Results exist only after settlement. Administrators can see all bids during collection; ordinary users can see their own bids as soon as they are accepted. The `responded` field records which bidders have responded.
+`mechanism` defaults to `first_price_sealed_bid`. Other formats are `second_price_sealed_bid`, `all_pay_sealed_bid`, `english_auction`, `dutch_auction`, `japanese_auction` and `xor_combinatorial`. A run progresses through `created`, `collecting`, `closed` and `settled`. Results exist only after settlement. The `responded` field records which bidders have responded in the current cycle.
 
-For an ordinary user, other bidders' `valuation`, `budget` and `owner_user_id` are `null`; the `bids` mapping and settlement `outcomes` contain only owned bidders. When another account's bidder wins, `winning_bid` is `null`. `revenue` is `null` whenever it could disclose another bidder's bid: for first- and second-price runs unless the account owns the winner, and for all-pay runs unless the account owns every bidder. A user's own outcome row always shows its actual payment, so an all-pay loser sees its nonzero payment while revenue stays `null`. These restrictions apply during replay and export as well as live reads.
+| Format | Additional configuration and view fields |
+| --- | --- |
+| Single-item sealed | Each bidder accepts a compatible `strategy`. The default is `fixed_80`. `value_max` gives the public upper bound for the uniform equilibrium and robust strategies that require a prior. |
+| Open | `price_step` is a positive integer. Dutch uses `start_price` and `reserve_price`. English and Japanese start at the reserve and use `max_price`. There are at most 1,000 price increments. Open views include `current_price`, `active_bidders` and `leader_id` once open. |
+| Japanese common value | Set `value_model` to `common_value_average`. Set three private `signal` values in 0–100, zero reserve, price step 1, maximum price at least 100, and budgets at least 100. Select either `signal_fixed` or `signal_update` for all bidders. The true value used in outcomes is the integer floor of the mean signal. |
+| XOR | Supply `items` as 2–8 distinct `{id, name}` entries and per-bidder `bundle_values` as up to 16 `{item_ids, amount}` entries. `reserve_price` is a minimum per package. `results.allocations` lists public winning bidder and item IDs. Outcome rows add `allocated_items`. The `package_bids` mapping follows ownership. |
+
+For a single-item sealed auction, an ordinary user's `bids` and `outcomes` contain only owned bidders. Other bidders' `valuation`, `budget` and `owner_user_id` are `null`. First- and second-price revenue is visible to the winner's owner. All-pay revenue is visible to an account only if it owns every bidder. A user's own outcome row always shows its actual payment. These restrictions apply during replay and export as well as live reads.
+For open auctions, assigned accounts can see accepted public raises, prices, resolved exits and the public settlement price. Responses to a Dutch or Japanese price are private while the tick is pending. Other bidders' private inputs and outcome rows remain restricted. XOR package amounts and valuations follow bidder ownership, and revenue is authorized on the same basis as all-pay.
 
 Each run requires 2–20 bidders with unique IDs. Valuations must be positive integers; budgets and the reserve price must be nonnegative integers. Individual bids, valuations, budgets and the reserve price are capped at 1,000,000,000 credits. Total seller revenue can reach 20,000,000,000 credits across 20 bidders. `auctioneer`, `receiver` and `system` are reserved IDs. Request validation returns HTTP 422. Unauthenticated requests return 401, missing administrator/CSRF authority returns 403, and an unknown or unassigned run returns 404. Duplicate usernames return 409. Login/registration rate limits return 429 with `Retry-After`.
 
@@ -77,13 +85,15 @@ The orchestrator binds the sender identity independently of the message. The rec
 | `session_id` | Run identifier |
 | `sender` | Auctioneer or bidder identifier |
 | `recipient` | Intended receiver |
-| `round` | Auction round; v0 has round 1 |
+| `round` | Current action cycle. Sealed and XOR auctions use round 1. An English raise or a clock price change begins a new round. |
 | `type` | Typed auctioneer control or bidder action |
 | `payload` | Structured action-specific data |
 
 An envelope does not grant authority by claiming an auctioneer or bidder identity. A mismatch with the bound actor is rejected. The receiver also checks phase, expected bidder, amount, budget and duplicate response rules. A rejected message leaves the auction state unchanged and produces an audit event.
 
-Bidder observations contain the bidder's own private valuation and budget. Opponent private data and other sealed bids are omitted. The fixed strategy is deterministic, so rerunning the same configuration yields the same economic outcome, apart from identifiers and timestamps.
+An open mechanism permits `bid` and `pass` for English, `accept` and `wait` for Dutch, or `stay` and `drop_out` for Japanese. The auctioneer uses `tick` to resolve a clock price after all active bidders respond. An XOR bidder sends `package_bids` with payload `{"bids": [{"item_ids": ["a", "b"], "amount": 100}]}` or abstains.
+
+Bidder observations contain only the actor's private inputs and allowed public state. A clock observer can see resolved ticks and public exits, while another bidder's responses at the current price remain private. Strategies and ties are deterministic for a fixed configuration. Event and run identifiers and timestamps are generated per run.
 
 ## Events, live updates and replay
 

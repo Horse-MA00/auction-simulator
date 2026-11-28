@@ -75,6 +75,94 @@
   color: #526965;
 }
 
+.auction-items {
+  display: grid;
+  gap: 0.8rem;
+  margin-bottom: 1.5rem;
+}
+
+.auction-item,
+.package-option__actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.65rem;
+  align-items: end;
+}
+
+.auction-item button,
+.package-option__actions button {
+  min-width: 0;
+  padding-inline: 0.7rem;
+}
+
+.roster-strategy,
+.roster-package-editor {
+  grid-column: 1 / -1;
+}
+
+.roster-strategy small,
+.field-hint {
+  display: block;
+  margin-top: 0.35rem;
+  color: #47625f;
+  font-weight: 400;
+}
+
+.roster-package-editor {
+  min-width: 0;
+  display: grid;
+  justify-items: start;
+  gap: 0.65rem;
+  padding-top: 0.55rem;
+  border-top: 1px dashed var(--line);
+}
+
+.package-option {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0.55rem 0.65rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+
+.package-option legend {
+  padding: 0 0.25rem;
+  color: #47625f;
+  font-size: 0.83rem;
+  font-weight: 650;
+}
+
+.package-option__items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.package-option__items label {
+  display: flex;
+  min-height: 28px;
+  gap: 0.35rem;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+
+.package-option__items input[type='checkbox'] {
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 1rem;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--teal);
+}
+
+@media (pointer: coarse) {
+  .package-option__items label {
+    min-height: 44px;
+  }
+}
+
 .roster-heading,
 .auction-setup__submit {
   display: flex;
@@ -310,6 +398,23 @@
   display: inline;
 }
 
+.auction-table__strategy {
+  display: block;
+  margin-top: 0.25rem;
+  color: #47625f;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.auction-package-bids {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-weight: 500;
+}
+
 .auction-table__winner {
   background: #f3faf6;
 }
@@ -371,6 +476,13 @@
   }
   .roster-name {
     grid-column: 1 / -1;
+  }
+  .package-option__actions {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+  .package-option__actions label {
+    width: 100%;
   }
 }
 
