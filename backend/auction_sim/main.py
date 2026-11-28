@@ -1,6 +1,7 @@
 """Authenticated transport; output is projected for the current account."""
 
 import asyncio
+import logging
 import os
 import secrets
 import time
@@ -31,6 +32,7 @@ from .auth import (
     UsernameTaken,
     normalize_username,
 )
+from .dev_seed import TEST_ADMIN_USERNAME, ensure_test_admin, seed_requested
 from .models import (
     AuthResponse,
     BidderAction,
@@ -79,9 +81,20 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     if render_origin:
         allowed_origins.add(render_origin)
 
+    # Checked here so a misconfigured public deployment fails before serving requests.
+    seed_test_admin = seed_requested(os.environ)
+
     @asynccontextmanager
     async def lifespan(app):
         await run_in_threadpool(store.initialize)
+        if seed_test_admin:
+            created = await run_in_threadpool(ensure_test_admin, auth)
+            logging.getLogger("uvicorn.error").warning(
+                "Local test administrator %s: username and password are both %r. "
+                "Do not expose this server publicly.",
+                "created" if created else "already present",
+                TEST_ADMIN_USERNAME,
+            )
         yield
         await run_in_threadpool(store.close)
 

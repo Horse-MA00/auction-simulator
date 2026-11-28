@@ -25,6 +25,19 @@ uv run python -m backend.auction_sim.admin create admin
 
 No automatic migration moves SQLite accounts or experiments into PostgreSQL. Changing the connection setting selects another database; the old SQLite file remains available. Export completed experiments before planning a separate migration. A JSON export is an audit record, not a database backup or an implemented import format.
 
+## Development container and test administrator
+
+`compose.dev.yaml` is for local development and testing only. It starts PostgreSQL 18 and the application without a `.env` file. The database password defaults to `auction-dev`, PostgreSQL is published on `127.0.0.1:5433` (`POSTGRES_PORT`), and the application on `127.0.0.1:8000` (`AUCTION_PORT`).
+
+```bash
+docker compose -f compose.dev.yaml up --build        # application and database
+docker compose -f compose.dev.yaml up -d postgres    # database only
+```
+
+The file sets `AUCTION_SEED_TEST_ADMIN=true`. At startup the application then creates an administrator whose username and password are both `admin`, unless an account named `admin` already exists; an existing account is never changed. The flag is off by default. The application refuses to start with it when `RENDER_EXTERNAL_URL` is set or `AUCTION_COOKIE_SECURE` is true, so the well-known password cannot be enabled on the public service.
+
+When its volume is first created, the container also runs `docker/postgres/init/01-create-test-database.sql`, which creates the `auction_test` database for the integration tests below. Initialization scripts do not run again on an existing volume; remove the volume with `docker compose -f compose.dev.yaml down -v` to recreate it.
+
 ## PostgreSQL Compose
 
 `compose.postgres.yaml` is a standalone alternative to the default SQLite Compose configuration. It starts PostgreSQL 18 and the same application image. Provide `POSTGRES_PASSWORD` in a local `.env` file. The example file intentionally has no password value. A generated hexadecimal password, such as the output of `openssl rand -hex 32`, is suitable for the URL interpolation used by this Compose file.
@@ -52,5 +65,7 @@ The normal test suite uses temporary SQLite databases. PostgreSQL tests are enab
 # Set AUCTION_TEST_DATABASE_URL to a dedicated test database in your environment.
 uv run pytest backend/tests/test_postgres.py
 ```
+
+With the development container running, the dedicated database is available at `postgresql+psycopg://auction:auction-dev@127.0.0.1:5433/auction_test`.
 
 These tests create a uniquely named schema per test, then remove only that schema. The test account therefore needs permission to create schemas. Use a dedicated test database. Without the variable, PostgreSQL tests are skipped rather than reported as having passed. The GitHub Actions PostgreSQL job starts a disposable PostgreSQL 18 service and supplies this setting.

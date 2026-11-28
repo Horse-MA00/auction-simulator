@@ -159,6 +159,36 @@ Repository 已包含 `render.yaml`，可從 Render 的 **New → Blueprint** 選
 
 ## Docker
 
+### 本機開發：容器化 PostgreSQL 與測試帳號
+
+`compose.dev.yaml` 用容器啟動 PostgreSQL 18 和應用程式，不需要 `.env`，並在啟動時建立一個帳號和密碼都是 `admin` 的管理員，方便測試：
+
+```bash
+docker compose -f compose.dev.yaml up --build
+```
+
+開啟 [http://127.0.0.1:8000/admin](http://127.0.0.1:8000/admin)，以 `admin` / `admin` 登入。若本機 8000 port 被佔用（部分 Windows 電腦會保留 7989–8088），在指令前設定 `AUCTION_PORT=8400`，改開 [http://127.0.0.1:8400/admin](http://127.0.0.1:8400/admin)。
+
+只想用容器跑資料庫、在本機用 `uvicorn --reload` 開發時：
+
+```bash
+docker compose -f compose.dev.yaml up -d postgres
+```
+
+PowerShell：
+
+```powershell
+$env:AUCTION_DATABASE_URL = "postgresql+psycopg://auction:auction-dev@127.0.0.1:5433/auction"
+$env:AUCTION_SEED_TEST_ADMIN = "true"
+uv run uvicorn backend.auction_sim.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+資料庫只綁定 `127.0.0.1:5433`（可用 `POSTGRES_PORT` 更改），資料保存在 named volume `auction-dev_postgres-dev-data`，`docker compose -f compose.dev.yaml down` 會保留資料，加 `-v` 才會清除。第一次建立 volume 時亦會建立 `auction_test` 資料庫供 PostgreSQL 整合測試使用。
+
+`admin` / `admin` 只用於本機測試：`AUCTION_SEED_TEST_ADMIN` 未設定時不會建立；在 Render 或 `AUCTION_COOKIE_SECURE=true` 的部署中，程式會拒絕啟動。若資料庫已有名為 `admin` 的帳號，啟動時不會更改它。正式部署請使用 `compose.postgres.yaml` 或 `render.yaml`，並以 CLI 建立自己的管理員密碼。
+
+### SQLite 與正式 PostgreSQL 設定
+
 需要啟動 Docker Desktop 或 Docker Engine：
 
 ```bash
@@ -192,7 +222,9 @@ docker compose -f compose.postgres.yaml exec simulator python -m backend.auction
 | `AUCTION_FRONTEND_DIR` | `frontend/dist`，已 build 的 frontend 位置 |
 | `AUCTION_COOKIE_SECURE` | 本機 HTTP 預設 `false`；HTTPS 部署設為 `true` |
 | `AUCTION_ALLOWED_ORIGINS` | 逗號分隔的完整 origin；本機預設允許 `localhost`／`127.0.0.1` 的 8000、5173 ports。Render 部署會自動加入 `RENDER_EXTERNAL_URL`，自訂域名在此另外設定 |
-| `POSTGRES_PASSWORD` | PostgreSQL Compose 必填；本機直接啟動 backend 不使用此變數 |
+| `POSTGRES_PASSWORD` | `compose.postgres.yaml` 必填；`compose.dev.yaml` 預設 `auction-dev`；本機直接啟動 backend 不使用此變數 |
+| `AUCTION_PORT` | Compose 對外的本機 port，預設 `8000` |
+| `AUCTION_SEED_TEST_ADMIN` | 設為 `true` 時於啟動建立 `admin` / `admin` 管理員；僅限本機測試，Render 或 Secure cookie 部署會拒絕啟動 |
 
 `.env.example` 提供參考值。Docker Compose 會讀 `.env` 進行設定替換；直接啟動的 backend 只讀取 process environment，不會自行載入 `.env`。前後端採同一 origin／Vite proxy，不需要開放 CORS。若透過 HTTPS host 部署，需將該完整 origin 加入允許清單並啟用 Secure cookie。
 

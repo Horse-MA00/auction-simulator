@@ -17,6 +17,7 @@ data
 *.sqlite3-*
 qa
 deliverables
+docker
 build_planning_report.py
 .codex
 .agents
