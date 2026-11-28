@@ -340,22 +340,6 @@ def make_assigned_run_with(access, mechanism, owners=("alice", "bob")):
     return response.json()
 
 
-def every_alice_read(access, run_id, event_count):
-    """All account-filtered entry points: detail, list, events, replay prefixes and export."""
-    alice = access["clients"]["alice"]
-    reads = [
-        alice.get(f"/api/runs/{run_id}"),
-        alice.get("/api/runs"),
-        alice.get(f"/api/runs/{run_id}/events"),
-        alice.get(f"/api/runs/{run_id}/export"),
-    ]
-    reads += [
-        alice.get(f"/api/runs/{run_id}/replay?through={n}") for n in range(1, event_count + 1)
-    ]
-    assert all(response.status_code == 200 for response in reads)
-    return reads
-
-
 @pytest.mark.parametrize(
     ("mechanism", "bob_payment", "admin_revenue"),
     [("second_price_sealed_bid", 808, 808), ("all_pay_sealed_bid", 1660, 2468)],
@@ -367,15 +351,17 @@ def test_other_mechanisms_hide_amounts_that_reveal_another_bid(
     completed = complete(access, run["id"])
     assert completed["results"]["revenue"] == admin_revenue
 
-    alice_view = access["clients"]["alice"].get(f"/api/runs/{run['id']}").json()
-    assert alice_view["results"]["winner_id"] == "bidder-bob"
-    assert alice_view["results"]["winning_bid"] is None
-    assert alice_view["results"]["revenue"] is None
-    assert [row["bidder_id"] for row in alice_view["results"]["outcomes"]] == ["bidder-alice"]
-    # Bob's bid, valuation, payment and utility, and the all-pay total, never reach Alice.
-    secrets = ("1660", "2075", "2500", "1267", "415", "2468")
-    for response in every_alice_read(access, run["id"], completed["event_count"]):
-        assert not any(value in response.text for value in secrets), response.text
+    alice = access["clients"]["alice"]
+    path = f"/api/runs/{run['id']}"
+    assert_alice_view(alice.get(path).json())
+    [listed] = alice.get("/api/runs").json()["runs"]
+    assert_alice_view(listed)
+    assert_alice_events(alice.get(f"{path}/events").json()["events"])
+    exported = alice.get(f"{path}/export").json()
+    assert_alice_view(exported["run"])
+    assert_alice_events(exported["events"])
+    for seq in range(1, completed["event_count"] + 1):
+        assert_alice_view(alice.get(f"{path}/replay", params={"through": seq}).json())
 
     bob_view = access["clients"]["bob"].get(f"/api/runs/{run['id']}").json()
     assert bob_view["results"]["winning_bid"] == 1660
@@ -388,7 +374,10 @@ def test_other_mechanisms_hide_amounts_that_reveal_another_bid(
     else:
         # All-pay revenue includes Alice's payment, so Bob cannot see it either.
         assert bob_view["results"]["revenue"] is None
-        assert "2468" not in access["clients"]["bob"].get(f"/api/runs/{run['id']}/export").text
+        exported = access["clients"]["bob"].get(f"{path}/export").json()
+        assert exported["run"]["results"] == bob_view["results"]
+        [settled] = [event for event in exported["events"] if event["type"] == "auction_settled"]
+        assert settled["payload"]["results"] == bob_view["results"]
 
 
 def test_all_pay_loser_sees_its_own_payment(access):

@@ -68,6 +68,28 @@ def payments(run):
     return {bidder_id: row["payment"] for bidder_id, row in outcomes(run).items()}
 
 
+def test_all_pay_revenue_can_exceed_one_billion(client):
+    bidders = [
+        {"id": name, "name": name, "valuation": 1_000_000_000, "budget": 1_000_000_000}
+        for name in ("alpha", "bravo")
+    ]
+    run = run_with(client, ALL_PAY, bidders=bidders)
+    assert payments(run) == {"alpha": 800_000_000, "bravo": 800_000_000}
+    assert run["results"]["revenue"] == 1_600_000_000
+
+    path = f"/api/runs/{run['id']}"
+    for url in (path, f"{path}/replay"):
+        response = client.get(url)
+        assert response.status_code == 200
+        assert response.json()["results"] == run["results"]
+
+    listed = client.get("/api/runs")
+    assert listed.status_code == 200
+    [listed_run] = listed.json()["runs"]
+    assert listed_run["id"] == run["id"]
+    assert listed_run["results"] == run["results"]
+
+
 def utilities(run):
     return {bidder_id: row["utility"] for bidder_id, row in outcomes(run).items()}
 
