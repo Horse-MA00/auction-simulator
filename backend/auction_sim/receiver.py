@@ -1,15 +1,16 @@
 """One receiver serializes both auctioneer control messages and bidder responses."""
 
 import json
+import time
 from uuid import uuid4
 
 from pydantic import ValidationError
 
+from . import lab
 from .access import (
-    account_event,
     account_view,
     can_access,
-    owned_bidders,
+    experiment_event,
     require_access,
     require_admin,
 )
@@ -17,11 +18,11 @@ from .agents import ScriptedAuctioneer, ScriptedBidder, observe
 from .engine import (
     InvalidAction,
     next_actor,
-    public_view,
     reduce_event,
     validate_action,
 )
-from .models import DYNAMIC_MECHANISMS, BidderAction, Message, RunConfig
+from .external_agents import AgentFailure, run_external
+from .models import DYNAMIC_MECHANISMS, ExecutionOptions, Message, RunConfig
 from .storage import Store, timestamp
 
 
@@ -32,21 +33,27 @@ class Receiver:
         self.auctioneer = ScriptedAuctioneer()
 
     def create(
-        self, config: RunConfig, viewer: dict | None = None, *, hosted: bool = False
+        self, config: RunConfig, viewer: dict | None = None, *,
+        run_id: str | None = None, trial: dict | None = None,
     ) -> dict:
         saved_config = config.model_dump(exclude_none=True)
-        if hosted:
-            if viewer is None or viewer["role"] != "auctioneer":
-                raise PermissionError("Auctioneer access required")
-            saved_config.update(kind="hosted", host_id=viewer["id"])
-        else:
-            require_admin(viewer)
-        run_id = str(uuid4())
+        require_admin(viewer)
+        run_id = run_id or str(uuid4())
         with self.store.transaction() as conn:
-            conn.execute(
-                "INSERT INTO runs(id, created_at, state) VALUES (?, ?, ?)",
+            lab.bind_strategies(conn, saved_config, viewer)
+            if trial:
+                saved_config["trial"] = trial
+            inserted = conn.execute(
+                "INSERT INTO runs(id, created_at, state) VALUES (?, ?, ?) "
+                "ON CONFLICT(id) DO NOTHING",
                 (run_id, timestamp(), "{}"),
             )
+            if not inserted.rowcount:
+                existing = self.store.state(conn, run_id)
+                require_access(existing, viewer)
+                if not trial or existing.get("trial") != trial:
+                    raise lab.TurnConflict("The trial request ID is bound to another configuration")
+                return account_view(existing, viewer)
             state = self.store.append(
                 conn,
                 run_id,
@@ -76,8 +83,8 @@ class Receiver:
                         break
             return visible
 
-    def _receive(self, conn, run_id: str, raw: dict, actor: str) -> dict:
-        state = self.store.state(conn, run_id)
+    def _receive(self, conn, state: dict, raw: dict, actor: str) -> dict:
+        run_id = state["id"]
         # The actor is bound by our runner, never taken on trust from the message sender field.
         canonical = json.dumps(raw, sort_keys=True)
         message_id = raw.get("message_id")
@@ -95,7 +102,7 @@ class Receiver:
                 "accepted": bool(old["accepted"]),
                 "duplicate": True,
                 "error": old["error"],
-                "state": public_view(state),
+                "state": state,
             }
         try:
             if old:
@@ -133,62 +140,89 @@ class Receiver:
             "accepted": accepted,
             "duplicate": False,
             "error": error,
-            "state": public_view(state),
+            "state": state,
         }
 
     def receive(self, run_id: str, raw: dict, *, actor: str) -> dict:
         """Internal participant boundary; not exposed as an unauthenticated HTTP endpoint."""
         with self.store.transaction() as conn:
-            return self._receive(conn, run_id, raw, actor)
+            state = self.store.state(conn, run_id)
+            require_access(state, None)
+            receipt = self._receive(conn, state, raw, actor)
+            return {**receipt, "state": account_view(receipt["state"], None)}
 
-    def advance(self, run_id: str, viewer: dict | None = None) -> dict:
-        if viewer is not None and viewer["role"] not in {"admin", "auctioneer"}:
-            raise PermissionError("Auction operator access required")
-        # Choosing the actor, processing its message and updating the log are atomic.
+    def advance(
+        self, run_id: str, viewer: dict | None = None, options: ExecutionOptions | None = None,
+    ) -> dict:
+        require_admin(viewer)
+        options = options or ExecutionOptions()
         with self.store.transaction() as conn:
             state = self.store.state(conn, run_id)
             require_access(state, viewer)
+            if options.expected_event_count not in (None, state["event_count"]):
+                raise lab.TurnConflict("The run changed. Refresh before advancing again.")
             actor = next_actor(state)
             if actor is None:
                 return account_view(state, viewer)
-            if state.get("kind") == "hosted" and actor != "auctioneer":
-                raise InvalidAction("Waiting for the assigned bidder to act")
-            agent = self.auctioneer if actor == "auctioneer" else self.bidder
-            message = agent.act(observe(state, actor))
-            receipt = self._receive(conn, run_id, message.model_dump(), actor)
-            if not receipt["accepted"]:
-                raise RuntimeError(f"Built-in agent returned an invalid action: {receipt['error']}")
-            return account_view(self.store.state(conn, run_id), viewer)
+            observation = observe(state, actor)
+            seat = next((b for b in state["bidders"] if b["id"] == actor), {})
+            if not seat.get("agent_id"):
+                agent = self.auctioneer if actor == "auctioneer" else self.bidder
+                message = agent.act(observation)
+                receipt = self._receive(conn, state, message.model_dump(), actor)
+                if not receipt["accepted"]:
+                    raise RuntimeError(f"Built-in agent action failed: {receipt['error']}")
+                return account_view(receipt["state"], viewer)
+            attempt, source = lab.claim(conn, state, seat, options)
 
-    def bidder_action(self, run_id: str, action: BidderAction, viewer: dict) -> dict:
-        if viewer["role"] != "user":
-            raise PermissionError("Bidder access required")
-        with self.store.transaction() as conn:
-            state = self.store.state(conn, run_id)
-            require_access(state, viewer)
-            if state.get("kind") != "hosted":
-                raise PermissionError("Experiment bidders are controlled by their strategies")
-            if action.bidder_id not in owned_bidders(state, viewer):
-                raise PermissionError("This bidder is assigned to a different account")
-            message = Message(
-                message_id=f"human:{action.bidder_id}:{action.action_id}",
-                session_id=run_id,
-                sender=action.bidder_id,
-                round=action.round,
-                type=action.type,
-                payload=action.payload,
+        # The claim is durable. Network latency and user code never hold the write lock.
+        usage = {}
+        started = time.monotonic()
+        model = state.get("llm_model") if seat["agent_kind"] == "markdown" else None
+        try:
+            decision = run_external(
+                seat["agent_kind"], source, observation,
+                api_key=options.api_key.get_secret_value() if model and options.api_key else None,
+                model=model, usage=usage,
             )
-            receipt = self._receive(conn, run_id, message.model_dump(), action.bidder_id)
-            view = account_view(self.store.state(conn, run_id), viewer)
-        if not receipt["accepted"]:
-            raise InvalidAction(receipt["error"])
+        except Exception as exc:
+            status = exc.status if isinstance(exc, AgentFailure) else "failed"
+            with self.store.transaction() as conn:
+                lab.finish(conn, attempt, status, int((time.monotonic() - started) * 1000), usage)
+            if isinstance(exc, ValueError):
+                raise
+            raise InvalidAction("Agent execution failed. You can retry the current turn.") from None
+
+        with self.store.transaction() as conn:
+            current = self.store.state(conn, run_id)
+            require_access(current, viewer)
+            elapsed = int((time.monotonic() - started) * 1000)
+            if current["event_count"] != state["event_count"] or next_actor(current) != actor:
+                lab.finish(conn, attempt, "superseded", elapsed, usage)
+                error = "The agent response arrived after its turn changed"
+            elif not lab.finish(conn, attempt, "accepted", elapsed, usage):
+                error = "The agent execution claim has expired"
+            else:
+                envelope = {"type": decision["type"], "payload": decision["payload"],
+                            "message_id": attempt, "session_id": run_id, "sender": actor,
+                            "round": observation.round}
+                receipt = self._receive(conn, current, envelope, actor)
+                current = receipt["state"]
+                error = receipt["error"]
+                if not receipt["accepted"]:
+                    conn.execute(
+                        "UPDATE agent_attempts SET status='invalid' WHERE id=?", (attempt,)
+                    )
+            view = account_view(current, viewer)
+        if error:
+            raise InvalidAction(error)
         return view
 
-    def execute(self, run_id: str, viewer: dict | None = None) -> dict:
+    def execute(
+        self, run_id: str, viewer: dict | None = None, options: ExecutionOptions | None = None,
+    ) -> dict:
         require_admin(viewer)
         initial = self.get(run_id, viewer)
-        if initial.get("kind") == "hosted":
-            raise PermissionError("Hosted auctions require their assigned bidders to act")
         bidders = len(initial["bidders"])
         mechanism = initial["mechanism"]
         if mechanism in DYNAMIC_MECHANISMS:
@@ -200,16 +234,21 @@ class Receiver:
         else:
             limit = bidders + 3
         for _ in range(limit):
-            state = self.advance(run_id, viewer)
+            state = self.advance(run_id, viewer, options)
             if state["status"] == "settled":
                 return state
+            if options:
+                options = options.model_copy(update={"expected_event_count": state["event_count"]})
         raise RuntimeError("Run exceeded the selected mechanism's step bound")
 
     def events(self, run_id: str, after: int = 0, viewer: dict | None = None) -> list[dict]:
         with self.store.reader() as conn:
             state = self.store.state(conn, run_id)
             require_access(state, viewer)
-            return [account_event(e, state, viewer) for e in self.store.events(conn, run_id, after)]
+            return [
+                experiment_event(event, public=viewer is None)
+                for event in self.store.events(conn, run_id, after)
+            ]
 
     def replay(self, run_id: str, through: int | None = None, viewer: dict | None = None) -> dict:
         with self.store.reader() as conn:
@@ -232,8 +271,9 @@ class Receiver:
             return {
                 "schema_version": 2,
                 "run": account_view(state, viewer),
+                **({"agent_attempts": lab.attempts(conn, run_id)}
+                   if state.get("agent_owner") and viewer and viewer["role"] == "admin" else {}),
                 "events": [
-                    account_event(e, state, viewer) if viewer is not None else e
-                    for e in self.store.events(conn, run_id)
+                    experiment_event(event) for event in self.store.events(conn, run_id)
                 ],
             }

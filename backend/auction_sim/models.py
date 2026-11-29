@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 MAX_CREDITS = 1_000_000_000
 MAX_BIDDERS = 20
@@ -33,6 +33,25 @@ STRATEGIES = {
     "xor_combinatorial": ("bundle_80", "bundle_truthful"),
 }
 SIGNAL_STRATEGIES = ("signal_update", "signal_fixed")
+AgentKind = Literal["python", "markdown"]
+ModelName = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")]
+AgentId = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
+CallLimit = Annotated[int, Field(strict=True, ge=1, le=1000)]
+
+
+class StrategyUpload(BaseModel):
+    # Preserve Python indentation and Markdown exactly for versioning.
+    model_config = ConfigDict(extra="forbid")
+    kind: AgentKind
+    name: str = Field(min_length=1, max_length=64)
+    source: str = Field(min_length=1, max_length=32768)
+
+
+class ExecutionOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    api_key: SecretStr | None = Field(default=None, max_length=1024)
+    model: ModelName | None = None
+    expected_event_count: Annotated[int, Field(ge=1, strict=True)] | None = None
 
 
 class StrictModel(BaseModel):
@@ -58,8 +77,8 @@ class BidderConfig(StrictModel):
     name: str = Field(min_length=1, max_length=60)
     valuation: Annotated[int, Field(strict=True, ge=1, le=MAX_CREDITS)]
     budget: Credits
-    owner_user_id: str | None = Field(default=None, min_length=1, max_length=64)
     strategy: StrategyName | None = None
+    agent_id: AgentId | None = None
     bundle_values: list[BundleAmount] | None = Field(default=None, max_length=MAX_BUNDLES)
     signal: Signal | None = None
 
@@ -75,6 +94,8 @@ class RunConfig(StrictModel):
     max_price: Credits | None = None
     price_step: Annotated[int, Field(strict=True, ge=1, le=MAX_CREDITS)] | None = None
     value_model: ValueModel = "private"
+    llm_model: ModelName | None = None
+    max_llm_calls: CallLimit | None = None
 
     @model_validator(mode="after")
     def unique_bidders(self):
@@ -130,6 +151,8 @@ class RunConfig(StrictModel):
 
     def validate_strategies(self):
         common = self.value_model == "common_value_average"
+        if any(b.agent_id and (b.strategy or common) for b in self.bidders):
+            raise ValueError("Select one strategy per seat in a private-value experiment")
         allowed = SIGNAL_STRATEGIES if common else STRATEGIES[self.mechanism]
         if common and (
             self.mechanism != "japanese_auction"
@@ -214,20 +237,22 @@ class Settlement(StrictModel):
 class BidderView(StrictModel):
     id: str
     name: str
-    valuation: Credits | None
-    budget: Credits | None
-    owner_user_id: str | None = None
+    valuation: Credits
+    budget: Credits
     strategy: StrategyName | None = None
+    agent_id: AgentId | None = None
+    agent_kind: AgentKind | None = None
+    agent_name: str | None = None
+    agent_version: int | None = None
+    agent_sha256: str | None = None
     bundle_values: list[BundleAmount] | None = None
     signal: Signal | None = None
 
 
-class SettlementView(StrictModel):
-    winner_id: str | None
-    winning_bid: Credits | None
-    revenue: AuctionRevenue | None
-    outcomes: list[Outcome]
-    allocations: list[Allocation] | None = None
+class TrialMetadata(StrictModel):
+    seed: int
+    scenario_index: int
+    request_digest: str
 
 
 class RunView(StrictModel):
@@ -240,7 +265,7 @@ class RunView(StrictModel):
     round: int
     responded: list[str]
     bids: dict[str, int] | None
-    results: SettlementView | None
+    results: Settlement | None
     created_at: str
     updated_at: str
     event_count: int
@@ -255,37 +280,13 @@ class RunView(StrictModel):
     price_step: Credits | None = None
     value_max: Credits | None = None
     value_model: ValueModel = "private"
-    kind: Literal["experiment", "hosted"] = "experiment"
+    llm_model: ModelName | None = None
+    max_llm_calls: CallLimit | None = None
+    trial: TrialMetadata | None = None
 
 
 class RunsResponse(StrictModel):
     runs: list[RunView]
-
-
-class HostedRunConfig(StrictModel):
-    config: RunConfig
-    bidder_usernames: dict[Identifier, str] = Field(min_length=2, max_length=MAX_BIDDERS)
-
-    @model_validator(mode="after")
-    def validate_assignments(self):
-        bidders = self.config.bidders
-        if set(self.bidder_usernames) != {b.id for b in bidders}:
-            raise ValueError("Assign a bidder account to each seat")
-        if len({name.strip().lower() for name in self.bidder_usernames.values()}) != len(bidders):
-            raise ValueError("Each seat needs a distinct bidder account")
-        if self.config.value_model != "private":
-            raise ValueError("The common-value benchmark is available in the experiment workspace")
-        if any(b.strategy is not None or b.owner_user_id is not None for b in bidders):
-            raise ValueError("Hosted seats use account usernames and manual bidding")
-        return self
-
-
-class BidderAction(StrictModel):
-    action_id: Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")]
-    bidder_id: Identifier
-    round: Annotated[int, Field(strict=True, ge=1)]
-    type: Literal["bid", "abstain", "pass", "accept", "wait", "stay", "drop_out", "package_bids"]
-    payload: dict = Field(default_factory=dict)
 
 
 class Event(StrictModel):
@@ -311,27 +312,12 @@ class Credentials(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
-AccountRole = Literal["admin", "auctioneer", "user"]
-
-
-class LoginCredentials(Credentials):
-    portal: AccountRole | None = None
-
-
-class RegistrationCredentials(Credentials):
-    password: str = Field(min_length=5, max_length=20)
-
-
 class UserView(StrictModel):
     id: str
     username: str
-    role: AccountRole
+    role: Literal["admin"]
 
 
 class AuthResponse(StrictModel):
     user: UserView
     csrf_token: str
-
-
-class UsersResponse(StrictModel):
-    users: list[UserView]

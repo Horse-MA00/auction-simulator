@@ -148,6 +148,3 @@ class CombinatorialAuction(SealedBidMechanism):
             "outcomes": outcomes,
             "allocations": allocations,
         }
-
-    def revenue_visible(self, results: dict, owned: set[str], bidder_ids: list[str]) -> bool:
-        return set(bidder_ids) <= owned

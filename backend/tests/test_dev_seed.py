@@ -10,7 +10,7 @@ from backend.auction_sim.main import create_app
 def admin_login(client, password="admin"):
     return client.post(
         "/api/auth/login",
-        json={"username": "admin", "password": password, "portal": "admin"},
+        json={"username": "admin", "password": password},
     )
 
 
@@ -41,17 +41,10 @@ def test_fixture_is_idempotent_across_restart(tmp_path):
             assert admin_login(client).status_code == 200
 
 
-def test_existing_username_keeps_role_and_password(tmp_path):
+def test_existing_admin_keeps_its_password(tmp_path):
     with TestClient(create_app(db_path=tmp_path / "seed.sqlite3")) as client:
-        response = client.post(
-            "/api/auth/register", json={"username": "admin", "password": "other-pass"}
-        )
-        assert response.status_code == 201
-        assert ensure_test_admin(client.app.state.auth) is False
+        auth = client.app.state.auth
+        user = auth.create_admin("admin", "other-pass")
+        assert ensure_test_admin(auth) is False
         assert admin_login(client).status_code == 401
-        response = client.post(
-            "/api/auth/login",
-            json={"username": "admin", "password": "other-pass", "portal": "user"},
-        )
-        assert response.status_code == 200
-        assert response.json()["user"]["role"] == "user"
+        assert admin_login(client, "other-pass").json()["user"] == user

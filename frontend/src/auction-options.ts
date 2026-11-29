@@ -6,7 +6,6 @@ interface MechanismInfo {
   heading: [string, string];
   kind: 'sealed' | 'english' | 'dutch' | 'japanese' | 'xor';
   settlement: string;
-  strategies: BidderStrategy[];
 }
 
 export const strategyInfo: Record<BidderStrategy, { label: string; description: string }> = {
@@ -57,7 +56,6 @@ export const mechanismInfo: Record<MechanismName, MechanismInfo> = {
     kind: 'sealed',
     settlement:
       'The highest bid at or above the reserve wins and pays its own bid. Everyone else pays nothing. Ties follow the bidder order.',
-    strategies: ['fixed_80', 'truthful', 'equilibrium', 'robust'],
   },
   second_price_sealed_bid: {
     label: 'Second-price sealed-bid',
@@ -66,7 +64,6 @@ export const mechanismInfo: Record<MechanismName, MechanismInfo> = {
     kind: 'sealed',
     settlement:
       'The highest bid at or above the reserve wins and pays the higher of the reserve and the next-highest bid. Everyone else pays nothing. Ties follow the bidder order.',
-    strategies: ['fixed_80', 'truthful', 'equilibrium'],
   },
   all_pay_sealed_bid: {
     label: 'All-pay sealed-bid',
@@ -75,7 +72,6 @@ export const mechanismInfo: Record<MechanismName, MechanismInfo> = {
     kind: 'sealed',
     settlement:
       'The highest bid at or above the reserve wins. Every bidder pays its own bid, including losing bids and bids when there is no sale. Abstaining bidders pay nothing. Ties follow the bidder order.',
-    strategies: ['fixed_80', 'equilibrium', 'truthful'],
   },
   english_auction: {
     label: 'English auction',
@@ -84,7 +80,6 @@ export const mechanismInfo: Record<MechanismName, MechanismInfo> = {
     kind: 'english',
     settlement:
       'Bidders raise the price publicly. If all challengers pass, the current leader wins and pays its last bid. The auction ends without a sale if nobody bids.',
-    strategies: ['value_threshold'],
   },
   dutch_auction: {
     label: 'Dutch auction',
@@ -93,7 +88,6 @@ export const mechanismInfo: Record<MechanismName, MechanismInfo> = {
     kind: 'dutch',
     settlement:
       'The clock drops until someone accepts. Bidders act at the same price before the result is decided. Simultaneous acceptances follow bidder order. If nobody accepts at the reserve, there is no sale.',
-    strategies: ['value_threshold', 'equilibrium'],
   },
   japanese_auction: {
     label: 'Japanese auction',
@@ -102,7 +96,6 @@ export const mechanismInfo: Record<MechanismName, MechanismInfo> = {
     kind: 'japanese',
     settlement:
       'The clock rises while bidders remain. An exit is final. The last active bidder wins. If everyone exits on the same step, the previous price and bidder order resolve the tie. An all-exit opening step has no sale.',
-    strategies: ['value_threshold'],
   },
   xor_combinatorial: {
     label: 'XOR combinatorial auction',
@@ -111,7 +104,6 @@ export const mechanismInfo: Record<MechanismName, MechanismInfo> = {
     kind: 'xor',
     settlement:
       'The engine chooses the combination of disjoint packages with the greatest total bid. Each bidder can win at most one package and pays their bid on that package.',
-    strategies: ['bundle_80', 'bundle_truthful'],
   },
 };
 

@@ -1,0 +1,188 @@
+"""Private, immutable bidder strategies and recorded external decision attempts."""
+
+import hashlib
+import time
+from uuid import uuid4
+
+from .access import require_access
+from .errors import InvalidAction
+from .external_agents import validate_source
+from .models import ExecutionOptions, StrategyUpload
+from .storage import timestamp
+
+PUBLIC_COLUMNS = "id, name, kind, version, sha256, created_at"
+DEFAULT_MODEL = "gpt-5.4-mini-2026-03-17"
+# Both runtimes have a shorter deadline. After worker loss the same turn can be retried.
+LEASE_SECONDS = 120
+
+
+class TurnConflict(ValueError):
+    pass
+
+
+def strategies(store, owner: str) -> list[dict]:
+    with store.reader() as conn:
+        rows = conn.execute(
+            f"SELECT {PUBLIC_COLUMNS} FROM lab_strategies WHERE owner_id=? "
+            "ORDER BY name, kind, version DESC",
+            (owner,),
+        )
+        return [dict(row) for row in rows]
+
+
+def upload(store, owner: str, form: StrategyUpload) -> dict:
+    name = form.name.strip()
+    if not name:
+        raise ValueError("Enter a strategy name")
+    validate_source(form.kind, form.source)
+    digest = hashlib.sha256(form.source.encode()).hexdigest()
+    with store.transaction() as conn:
+        lock = " FOR UPDATE" if conn.dialect == "postgresql" else ""
+        conn.execute("SELECT id FROM users WHERE id=?" + lock, (owner,)).fetchone()
+        previous = conn.execute(
+            f"SELECT {PUBLIC_COLUMNS} FROM lab_strategies WHERE owner_id=? AND name=? "
+            "AND kind=? ORDER BY version DESC LIMIT 1",
+            (owner, name, form.kind),
+        ).fetchone()
+        if previous and previous["sha256"] == digest:
+            return dict(previous)
+        version = previous["version"] + 1 if previous else 1
+        asset_id = uuid4().hex
+        created = timestamp()
+        conn.execute(
+            "INSERT INTO lab_strategies(id,name,kind,version,sha256,created_at,owner_id,source) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (asset_id, name, form.kind, version, digest, created, owner, form.source),
+        )
+        return {
+            "id": asset_id,
+            "name": name,
+            "kind": form.kind,
+            "version": version,
+            "sha256": digest,
+            "created_at": created,
+        }
+
+
+def bind_strategies(conn, config: dict, viewer: dict | None):
+    has_model = False
+    for seat in config["bidders"]:
+        if not seat.get("agent_id"):
+            continue
+        if viewer is None or viewer["role"] != "admin":
+            raise PermissionError("Uploaded agents require an administrator experiment")
+        row = conn.execute(
+            f"SELECT {PUBLIC_COLUMNS} FROM lab_strategies WHERE owner_id=? AND id=?",
+            (viewer["id"], seat["agent_id"]),
+        ).fetchone()
+        if not row:
+            raise ValueError("Choose an uploaded strategy from your own library")
+        seat.update(
+            agent_kind=row["kind"],
+            agent_name=row["name"],
+            agent_version=row["version"],
+            agent_sha256=row["sha256"],
+        )
+        config["agent_owner"] = viewer["id"]
+        if row["kind"] == "markdown":
+            has_model = True
+    if has_model:
+        config.setdefault("llm_model", DEFAULT_MODEL)
+        config.setdefault("max_llm_calls", 25)
+    elif "llm_model" in config or "max_llm_calls" in config:
+        raise ValueError("OpenAI settings require a Markdown bidder")
+
+
+def claim(conn, state: dict, seat: dict, options: ExecutionOptions) -> tuple[str, str]:
+    started_ns = time.time_ns()
+    now = started_ns // 1_000_000_000
+    run_id = state["id"]
+    conn.execute(
+        "UPDATE agent_attempts SET status='expired' WHERE run_id=? AND status='running' "
+        "AND started<=?",
+        (run_id, now - LEASE_SECONDS),
+    )
+    if conn.execute(
+        "SELECT id FROM agent_attempts WHERE run_id=? AND status='running'",
+        (run_id,),
+    ).fetchone():
+        raise TurnConflict("An agent is already acting. Refresh the run before retrying.")
+    model = None
+    if seat["agent_kind"] == "markdown":
+        if not options.api_key or not options.api_key.get_secret_value().strip():
+            raise InvalidAction("Enter your OpenAI API key for this bidder")
+        model = state["llm_model"]
+        if options.model is not None and model != options.model:
+            raise InvalidAction("The selected model must match the run configuration")
+        calls = conn.execute(
+            "SELECT COUNT(*) AS n FROM agent_attempts WHERE run_id=? AND model IS NOT NULL",
+            (run_id,),
+        ).fetchone()["n"]
+        if calls >= state["max_llm_calls"]:
+            raise InvalidAction("This run has reached its OpenAI call limit")
+    source = conn.execute(
+        "SELECT source FROM lab_strategies WHERE id=? AND owner_id=?",
+        (seat["agent_id"], state["agent_owner"]),
+    ).fetchone()["source"]
+    # IDs order retries within the same timestamp second and retain a random suffix.
+    attempt = f"{started_ns:016x}{uuid4().hex[:16]}"
+    conn.execute(
+        "INSERT INTO agent_attempts(id,run_id,actor,round,revision,agent_id,model,started,status) "
+        "VALUES(?,?,?,?,?,?,?,?,'running')",
+        (
+            attempt,
+            run_id,
+            seat["id"],
+            state["round"],
+            state["event_count"],
+            seat["agent_id"],
+            model,
+            now,
+        ),
+    )
+    return attempt, source
+
+
+def finish(conn, attempt: str, status: str, elapsed: int, usage: dict):
+    return conn.execute(
+        "UPDATE agent_attempts SET status=?,duration_ms=?,input_tokens=?,output_tokens=? "
+        "WHERE id=? AND status='running'",
+        (status, elapsed, usage.get("input_tokens"), usage.get("output_tokens"), attempt),
+    ).rowcount
+
+
+def attempts(conn, run_id: str) -> list[dict]:
+    rows = conn.execute(
+        "SELECT actor,round,revision,agent_id,model,started,status,duration_ms,input_tokens,"
+        "output_tokens FROM agent_attempts WHERE run_id=? ORDER BY revision,started,id",
+        (run_id,),
+    )
+    return [dict(row) for row in rows]
+
+
+def attempt_summary(store, run_id: str, viewer: dict) -> dict:
+    with store.reader() as conn:
+        state = store.state(conn, run_id)
+        require_access(state, viewer)
+        if state.get("agent_owner") != viewer["id"]:
+            raise KeyError(run_id)
+        counts = conn.execute(
+            "SELECT COUNT(*) AS total, COUNT(model) AS calls_used "
+            "FROM agent_attempts WHERE run_id=?",
+            (run_id,),
+        ).fetchone()
+        rows = conn.execute(
+            "SELECT id,actor,round,status,model,duration_ms,input_tokens,output_tokens "
+            "FROM agent_attempts WHERE run_id=? "
+            "ORDER BY revision DESC, started DESC, id DESC LIMIT 20",
+            (run_id,),
+        )
+        limit = state.get("max_llm_calls")
+        return {
+            "total": counts["total"],
+            "model": state.get("llm_model"),
+            "calls_used": counts["calls_used"],
+            "max_calls": limit,
+            "calls_remaining": limit - counts["calls_used"] if limit is not None else None,
+            "attempts": [dict(row) for row in rows],
+        }

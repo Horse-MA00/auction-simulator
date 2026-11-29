@@ -1,4 +1,4 @@
-"""Single-round sealed-bid scheduling, settlement and disclosure."""
+"""Single-round sealed-bid scheduling and settlement."""
 
 from copy import deepcopy
 from typing import ClassVar
@@ -14,17 +14,14 @@ class SealedBidMechanism:
     abstains → (auctioneer closes) → ``closed`` → (auctioneer settles) → ``settled``.
 
     Allocation is shared by every sealed-bid format: the highest bid at or above the reserve
-    wins, and equal bids are resolved by the configured bidder order. Subclasses define only
-    the payment rule and which settlement amounts an ordinary account may see.
+    wins, and equal bids are resolved by the configured bidder order. Each subclass defines
+    its payment rule.
     """
 
     name: ClassVar[str]
 
     def observe_fields(self, state: dict, actor: str) -> dict:
         return {}
-
-    def public_event_payload(self, event: dict) -> dict | None:
-        return None
 
     # -- scheduling and validation -------------------------------------------------------
 
@@ -138,23 +135,6 @@ class SealedBidMechanism:
             "outcomes": outcomes,
         }
 
-    # -- disclosure ----------------------------------------------------------------------
-
-    def revenue_visible(self, results: dict, owned: set[str], bidder_ids: list[str]) -> bool:
-        """Whether seller revenue reveals nothing beyond the viewer's own bidders' data."""
-        # Only the winner pays, so revenue is the winner's payment.
-        return results["winner_id"] is None or results["winner_id"] in owned
-
-    def results_view(self, results: dict, owned: set[str], bidder_ids: list[str]) -> dict:
-        """Settlement as seen by an ordinary account that owns the ``owned`` bidders."""
-        view = deepcopy(results)
-        view["outcomes"] = [r for r in view["outcomes"] if r["bidder_id"] in owned]
-        if view["winner_id"] is not None and view["winner_id"] not in owned:
-            view["winning_bid"] = None
-        if not self.revenue_visible(results, owned, bidder_ids):
-            view["revenue"] = None
-        return view
-
 
 class FirstPriceSealedBid(SealedBidMechanism):
     """The winner pays its own bid; first-price revenue therefore equals the winning bid."""
@@ -169,8 +149,7 @@ class SecondPriceSealedBid(SealedBidMechanism):
     """Vickrey auction with a reserve.
 
     The winner pays the larger of the reserve price and the highest other submitted bid.
-    With a tie at the top, the price equals the tied bid. Revenue equals that price, which may
-    disclose the runner-up's bid, so it is shown only to the winner's owner.
+    With a tie at the top, the price equals the tied bid. Revenue equals that price.
     """
 
     name = "second_price_sealed_bid"
@@ -186,14 +165,10 @@ class AllPaySealedBid(SealedBidMechanism):
     """Every submitted bid is paid, whether or not it wins or meets the reserve.
 
     Abstaining bidders pay zero. If no bid meets the reserve there is no sale, but submitted
-    bids are still paid. Revenue is the sum of all bids, so it is shown to an ordinary account
-    only when that account owns every bidder.
+    bids are still paid. Revenue is the sum of all bids.
     """
 
     name = "all_pay_sealed_bid"
 
     def payments(self, state, winner_id):
         return {bidder_id: amount for bidder_id, amount in state["bids"].items() if amount}
-
-    def revenue_visible(self, results, owned, bidder_ids):
-        return set(bidder_ids) <= owned

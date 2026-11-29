@@ -1,4 +1,4 @@
-"""Exact XOR allocation, validation, and the participant's sealed view."""
+"""Exact XOR allocation, validation, and experiment replay."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -78,21 +78,16 @@ def test_illegal_packages_are_rejected_before_allocation(offers):
     assert not run["responded"]
 
 
-def test_xor_http_execution_replay_and_private_bids(tmp_path):
+def test_xor_http_execution_replay_and_package_bids(tmp_path):
     app = create_app(tmp_path / "xor.sqlite3")
     password = "bundle-test-password"
-    with TestClient(app) as admin, TestClient(app) as bob:
+    with TestClient(app) as admin:
         app.state.auth.create_admin("administrator", password)
         login = admin.post(
             "/api/auth/login", json={"username": "administrator", "password": password}
         )
         assert login.status_code == 200, login.text
         admin.headers["X-CSRF-Token"] = login.json()["csrf_token"]
-        registration = bob.post(
-            "/api/auth/register", json={"username": "bob-user", "password": password}
-        )
-        assert registration.status_code == 201, registration.text
-        owner_id = registration.json()["user"]["id"]
         created = admin.post(
             "/api/runs",
             json={
@@ -113,7 +108,6 @@ def test_xor_http_execution_replay_and_private_bids(tmp_path):
                         "valuation": 75,
                         "budget": 80,
                         "bundle_values": [package("a", amount=75)],
-                        "owner_user_id": owner_id,
                     },
                     {
                         "id": "charlie",
@@ -147,33 +141,11 @@ def test_xor_http_execution_replay_and_private_bids(tmp_path):
         assert result["outcomes"][1] == expected_bob
         assert result["outcomes"][0]["payment"] == 0
 
-        view = bob.get(path).json()
-        assert view["results"]["allocations"] == result["allocations"]
-        assert view["results"]["outcomes"] == [expected_bob]
-        assert view["results"]["revenue"] is None
-        assert view["package_bids"] == {"bob": [package("a", amount=60)]}
-        assert not view["bidders"][0].get("bundle_values")
-        assert not view["bidders"][2].get("bundle_values")
-        assert view["bidders"][1]["bundle_values"] == [package("a", amount=75)]
-        assert bob.get("/api/runs").json()["runs"] == [view]
-        assert bob.get(f"{path}/replay").json() == view
-        assert bob.get(f"{path}/replay?through=1").json()["results"] is None
-
-        events = bob.get(f"{path}/events").json()["events"]
-        submissions = {
-            event["actor"]: event["payload"]
-            for event in events
-            if event["type"] == "package_bids_submitted"
-        }
-        assert submissions["bob"]["bids"] == [package("a", amount=60)]
-        assert submissions["alice"] == {"bidder_id": "alice", "redacted": True}
-        assert submissions["charlie"] == {"bidder_id": "charlie", "redacted": True}
-        creation = events[0]["payload"]["config"]
-        assert creation["items"] == [{"id": "a", "name": "Item A"}, {"id": "b", "name": "Item B"}]
-        assert not creation["bidders"][2].get("bundle_values")
-        assert events[-1]["payload"]["results"] == view["results"]
-        export = bob.get(f"{path}/export").json()
-        assert export["run"]["package_bids"] == view["package_bids"]
-        assert export["events"] == events
-        with bob.websocket_connect(f"{path}/ws") as stream:
-            assert stream.receive_json() == {"type": "events", "events": events}
+        view = admin.get(path).json()
+        assert view["results"] == result
+        assert view["package_bids"]["bob"] == [package("a", amount=60)]
+        assert admin.get(f"{path}/replay").json() == view
+        assert admin.get(f"{path}/replay?through=1").json()["results"] is None
+        events = admin.get(f"{path}/events").json()["events"]
+        assert events[-1]["payload"]["results"] == result
+        assert admin.get(f"{path}/export").json()["events"] == events

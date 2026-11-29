@@ -1,0 +1,265 @@
+"""Run a bidder's versioned program or instructions against one private observation."""
+
+import http.client
+import json
+from dataclasses import asdict
+from threading import BoundedSemaphore
+
+from pydantic import ValidationError
+from pydantic_monty import Monty, MontyError
+
+from .agents import Observation
+from .models import AbstainPayload, BidPayload, EmptyPayload, PackageBidsPayload
+
+SOURCE_BYTES = 32 * 1024
+DECISION_BYTES = 16 * 1024
+# A pool per invocation gives each uploaded program a fresh worker; bound concurrent workers.
+_PYTHON_SLOTS = BoundedSemaphore(4)
+_RULES = {
+    "first_price_sealed_bid": "The eligible highest bidder wins and pays its own bid.",
+    "second_price_sealed_bid": (
+        "The eligible highest bidder wins and pays the greater of reserve and runner-up bid."
+    ),
+    "all_pay_sealed_bid": "Every submitted bid is paid. The eligible highest bidder wins.",
+    "english_auction": "Raise publicly by at least the minimum or pass. The winner pays its bid.",
+    "dutch_auction": "Accept the current descending price or wait. The winner pays that price.",
+    "japanese_auction": "Stay at the ascending price or exit permanently. Last active bidder wins.",
+    "xor_combinatorial": (
+        "Bid on alternative packages. Each bidder can win at most one disjoint package "
+        "and pays its own winning package bid. Allocation maximizes total eligible bids."
+    ),
+}
+_ACTIONS = {
+    "english_auction": ("bid", "pass"),
+    "dutch_auction": ("accept", "wait"),
+    "japanese_auction": ("stay", "drop_out"),
+    "xor_combinatorial": ("package_bids", "abstain"),
+}
+
+
+class AgentFailure(ValueError):
+    """A public outcome code and a safe explanation, independent of provider response text."""
+
+    def __init__(self, status: str, message: str):
+        super().__init__(message)
+        self.status = status
+
+
+def _check_text(kind: str, source: str) -> None:
+    if kind not in ("python", "markdown"):
+        raise ValueError("Choose a Python or Markdown agent")
+    if not isinstance(source, str) or not source.strip() or "\x00" in source:
+        raise ValueError("Upload a nonempty UTF-8 text file")
+    try:
+        size = len(source.encode("utf-8"))
+    except UnicodeEncodeError:
+        raise ValueError("Upload a valid UTF-8 text file") from None
+    if size > SOURCE_BYTES:
+        raise ValueError("Agent source exceeds 32 KiB")
+
+
+def _sandbox(source: str, observation: dict | None) -> object:
+    if not _PYTHON_SLOTS.acquire(blocking=False):
+        raise ValueError("All Python workers are busy. Retry the turn.")
+    try:
+        limits = {
+            "max_memory": 8 * 1024 * 1024,
+            "max_feed_duration_secs": 1.0,
+            "max_suspensions": 64,
+            "max_recursion_depth": 64,
+            "max_total_sleep_secs": 0.0,
+        }
+        with Monty(max_processes=1, request_timeout=3.0) as pool:
+            with pool.checkout(limits=limits, os_policy={"sleep": "call_host"}) as session:
+                # The guest has no mounts, external lookups, host functions or OS handler.
+                # Discard guest print output. It may contain private bidder information.
+                def discard(stream, text):
+                    pass
+
+                session.feed_run(source + "\nNone", print_callback=discard)
+                if observation is None:
+                    return session.feed_run(
+                        "isinstance(Strategy, type) and isinstance(getattr(Strategy, 'act', None), "
+                        "type(lambda: None))",
+                        print_callback=discard,
+                    )
+                return session.feed_run(
+                    "import json\njson.dumps(Strategy().act(observation))",
+                    inputs={"observation": observation},
+                    print_callback=discard,
+                )
+    except (MontyError, OSError, RuntimeError, ValueError, TimeoutError):
+        # Exceptions include guest-controlled messages and potentially private observations.
+        raise ValueError("Python strategy failed to load or run within sandbox limits") from None
+    finally:
+        _PYTHON_SLOTS.release()
+
+
+def validate_source(kind: str, source: str) -> None:
+    """Validate an upload. Even class definition and import-time code execute in the guest."""
+    _check_text(kind, source)
+    if kind == "python" and _sandbox(source, None) is not True:
+        raise ValueError("Define class Strategy with an act(self, observation) method")
+
+
+def _object(properties: dict) -> dict:
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": list(properties),
+        "additionalProperties": False,
+    }
+
+
+def _schema(mechanism: str) -> dict:
+    amount = {"type": "integer"}
+    package = _object(
+        {"item_ids": {"type": "array", "items": {"type": "string"}}, "amount": amount}
+    )
+    payloads = {
+        "bid": _object({"amount": amount}),
+        "abstain": _object({"reason": {"type": "string"}}),
+        "package_bids": _object({"bids": {"type": "array", "items": package}}),
+    }
+    choices = [
+        _object(
+            {
+                "type": {"type": "string", "enum": [action]},
+                "payload": payloads.get(action, _object({})),
+            }
+        )
+        for action in _ACTIONS.get(mechanism, ("bid", "abstain"))
+    ]
+    return _object({"decision": {"anyOf": choices}})
+
+
+def _openai_response(body: dict, api_key: str) -> dict:
+    # Fixed hostname, TLS and no redirects. Never forward a key to an operator-supplied URL.
+    connection = http.client.HTTPSConnection("api.openai.com", timeout=25)
+    try:
+        connection.request(
+            "POST",
+            "/v1/responses",
+            body=json.dumps(body).encode(),
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        )
+        response = connection.getresponse()
+        if response.status >= 300:
+            if response.status in (401, 403):
+                raise AgentFailure("key_rejected", "OpenAI rejected the API key or its permissions")
+            if response.status == 429:
+                raise AgentFailure(
+                    "rate_limited", "OpenAI quota or rate limit reached. Check the key and retry."
+                )
+            raise ValueError(f"OpenAI request failed (HTTP {response.status})")
+        raw = response.read(131073)
+        if len(raw) > 131072:
+            raise ValueError("OpenAI response exceeded the size limit")
+        result = json.loads(raw)
+        if not isinstance(result, dict):
+            raise ValueError("OpenAI returned an invalid response")
+        return result
+    except TimeoutError:
+        raise AgentFailure("timeout", "OpenAI request timed out") from None
+    except (http.client.HTTPException, OSError):
+        raise ValueError("OpenAI connection failed or timed out") from None
+    except (UnicodeError, json.JSONDecodeError, RecursionError):
+        raise ValueError("OpenAI returned an unreadable response") from None
+    finally:
+        connection.close()
+
+
+def _llm_decision(
+    source: str, observation: dict, api_key: str | None, model: str | None, usage: dict | None
+) -> object:
+    if not api_key or len(api_key) > 1024 or not all(33 <= ord(ch) <= 126 for ch in api_key):
+        raise ValueError("Enter your OpenAI API key to run this agent")
+    if not model or len(model) > 128:
+        raise ValueError("Choose an OpenAI model for this agent")
+    mechanism = observation["mechanism"]
+    instructions = (
+        "You are the bidder scheduled to act in an auction simulator. "
+        f"{_RULES[mechanism]} Prices and budgets are integer credits. "
+        "Ties follow the configured bidder order. Use your agent instructions and the supplied "
+        "observation to choose one legal action. Do not exceed your available budget."
+    )
+    result = _openai_response(
+        {
+            "model": model,
+            "store": False,
+            "instructions": instructions,
+            "input": json.dumps({"agent_instructions": source, "observation": observation}),
+            "max_output_tokens": 2048,
+            "text": {
+                "format": {
+                    "type": "json_schema",
+                    "name": "bidder_decision",
+                    "strict": True,
+                    "schema": _schema(mechanism),
+                }
+            },
+        },
+        api_key,
+    )
+    token_usage = result.get("usage")
+    if usage is not None and isinstance(token_usage, dict):
+        for key in ("input_tokens", "output_tokens"):
+            value = token_usage.get(key)
+            if type(value) is int and 0 <= value < 2**31:
+                usage[key] = value
+    if result.get("status") != "completed":
+        raise AgentFailure("incomplete", "OpenAI returned an incomplete response")
+    try:
+        texts = []
+        for item in result["output"]:
+            if item["type"] == "message":
+                for part in item["content"]:
+                    if part["type"] == "refusal":
+                        raise AgentFailure("refused", "OpenAI declined this decision")
+                    if part["type"] == "output_text":
+                        texts.append(part["text"])
+        if len(texts) != 1 or len(texts[0]) > DECISION_BYTES:
+            raise AgentFailure("invalid", "Expected one structured OpenAI decision")
+        return json.loads(texts[0])["decision"]
+    except (TypeError, KeyError, json.JSONDecodeError, RecursionError):
+        raise AgentFailure("invalid", "OpenAI returned an invalid decision") from None
+
+
+def run_external(
+    kind: str,
+    source: str,
+    observation: Observation,
+    *,
+    api_key: str | None = None,
+    model: str | None = None,
+    usage: dict | None = None,
+) -> dict:
+    """Return a bidder action for the receiver to bind to its turn and validate."""
+    _check_text(kind, source)
+    fields = asdict(observation)
+    # Internal run and adapter identifiers do not inform a bidder's decision.
+    for key in ("strategy", "control_action", "session_id", "all_responded"):
+        fields.pop(key)
+    if kind == "python":
+        raw = _sandbox(source, fields)
+        if not isinstance(raw, str) or len(raw) > DECISION_BYTES:
+            raise AgentFailure(
+                "invalid", "Python strategy returned an oversized or invalid decision"
+            )
+        try:
+            decision = json.loads(raw)
+        except (ValueError, RecursionError):
+            raise AgentFailure("invalid", "Python strategy returned an invalid decision") from None
+    else:
+        decision = _llm_decision(source, fields, api_key, model, usage)
+    if not isinstance(decision, dict) or set(decision) != {"type", "payload"}:
+        raise AgentFailure("invalid", "Return a decision with exactly type and payload")
+    action = decision["type"]
+    if action not in _ACTIONS.get(observation.mechanism, ("bid", "abstain")):
+        raise AgentFailure("invalid", "Agent selected an action unavailable in this auction")
+    validator = {"bid": BidPayload, "abstain": AbstainPayload, "package_bids": PackageBidsPayload}
+    try:
+        payload = validator.get(action, EmptyPayload).model_validate(decision["payload"])
+    except ValidationError:
+        raise AgentFailure("invalid", "Agent decision payload is invalid") from None
+    return {"type": action, "payload": payload.model_dump()}

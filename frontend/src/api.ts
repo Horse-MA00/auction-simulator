@@ -1,12 +1,10 @@
-import type { PortalRole } from './portals';
-
 export interface Bidder {
   id: string;
   name: string;
   valuation: number;
   budget: number;
-  owner_user_id?: string | null;
   strategy?: BidderStrategy;
+  agent_id?: string;
   bundle_values?: BundleValue[];
   signal?: number;
 }
@@ -28,10 +26,19 @@ export type BidderStrategy =
   | 'bundle_truthful'
   | 'signal_update'
   | 'signal_fixed';
+export interface LabStrategy {
+  id: string;
+  name: string;
+  kind: 'python' | 'markdown';
+  version: number;
+  sha256: string;
+  created_at: string;
+}
+export type StrategyCatalog = Partial<Record<MechanismName, BidderStrategy[]>>;
 export interface User {
   id: string;
   username: string;
-  role: PortalRole;
+  role: 'admin';
 }
 export interface Session {
   user: User;
@@ -41,6 +48,9 @@ export type BidderView = Omit<
   Bidder,
   'valuation' | 'budget' | 'strategy' | 'bundle_values' | 'signal'
 > & {
+  agent_kind?: LabStrategy['kind'] | null;
+  agent_name?: string | null;
+  agent_version?: number | null;
   valuation: number | null;
   budget: number | null;
   strategy?: BidderStrategy | null;
@@ -66,6 +76,8 @@ export interface RunConfig {
   max_price?: number | null;
   items?: Item[] | null;
   value_model?: 'private' | 'common_value_average';
+  llm_model?: string | null;
+  max_llm_calls?: number | null;
 }
 export type RunStatus = 'created' | 'collecting' | 'closed' | 'settled';
 export interface Outcome {
@@ -86,7 +98,6 @@ export interface Run extends Omit<RunConfig, 'bidders'> {
   id: string;
   status: RunStatus;
   round: number;
-  kind?: 'hosted' | 'experiment';
   next_actor?: string | null;
   created_at: string;
   updated_at: string;
@@ -106,17 +117,7 @@ export interface Run extends Omit<RunConfig, 'bidders'> {
   event_count: number;
 }
 
-export interface BidderAction {
-  action_id: string;
-  bidder_id: string;
-  round: number;
-  type: 'bid' | 'abstain' | 'pass' | 'accept' | 'wait' | 'stay' | 'drop_out' | 'package_bids';
-  payload: Record<string, unknown>;
-}
-export type RunSummary = Pick<
-  Run,
-  'id' | 'item_name' | 'mechanism' | 'status' | 'created_at' | 'kind'
->;
+export type RunSummary = Pick<Run, 'id' | 'item_name' | 'mechanism' | 'status' | 'created_at'>;
 export interface AuctionEvent {
   seq: number;
   type: string;
@@ -171,6 +172,6 @@ export async function request<T>(path: string, options?: RequestInit): Promise<T
 }
 
 export const credits = (value: number | null) =>
-  value === null ? 'Private' : new Intl.NumberFormat('en-US').format(value);
+  value === null ? '—' : new Intl.NumberFormat('en-US').format(value);
 export const humanize = (value: string) =>
   value.replaceAll('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase());

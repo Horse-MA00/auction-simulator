@@ -3,15 +3,25 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { Setup } from './AuctionSetup';
-import type { AuctionEvent, Run, Session } from './api';
+import type { AuctionEvent, LabStrategy, Run, Session, StrategyCatalog } from './api';
 
+const catalog: StrategyCatalog = {
+  first_price_sealed_bid: ['fixed_80', 'truthful'],
+  second_price_sealed_bid: ['fixed_80', 'truthful'],
+  japanese_auction: ['value_threshold'],
+  xor_combinatorial: ['bundle_80'],
+};
+const uploaded: LabStrategy = {
+  id: 'test-md-version',
+  name: 'Frugal bidder',
+  version: 2,
+  kind: 'markdown',
+  sha256: 'test-hash',
+  created_at: '2026-11-29',
+};
 const admin: Session = {
   user: { id: 'admin-1', username: 'researcher', role: 'admin' },
   csrf_token: 'admin-csrf',
-};
-const alice: Session = {
-  user: { id: 'user-1', username: 'alice', role: 'user' },
-  csrf_token: 'alice-csrf',
 };
 const created: Run = {
   id: 'run-test',
@@ -23,9 +33,9 @@ const created: Run = {
   created_at: '2026-10-28T09:00:00Z',
   updated_at: '2026-10-28T09:00:00Z',
   bidders: [
-    { id: 'bidder_1', name: 'Aster', valuation: 1000, budget: 1000, owner_user_id: 'user-1' },
-    { id: 'bidder_2', name: 'Birch', valuation: 900, budget: 1000, owner_user_id: 'user-2' },
-    { id: 'bidder_3', name: 'Cedar', valuation: 1200, budget: 1500, owner_user_id: null },
+    { id: 'bidder_1', name: 'Aster', valuation: 1000, budget: 1000 },
+    { id: 'bidder_2', name: 'Birch', valuation: 900, budget: 1000 },
+    { id: 'bidder_3', name: 'Cedar', valuation: 1200, budget: 1500 },
   ],
   responded: [],
   bids: {},
@@ -49,19 +59,6 @@ const settled: Run = {
     ],
   },
 };
-const userRun: Run = {
-  ...settled,
-  bidders: settled.bidders.map((bidder) =>
-    bidder.owner_user_id === alice.user.id ? bidder : { ...bidder, valuation: null, budget: null },
-  ),
-  bids: { bidder_1: 800 },
-  results: {
-    ...settled.results!,
-    revenue: null,
-    winning_bid: null,
-    outcomes: [settled.results!.outcomes[0]],
-  },
-};
 const events: AuctionEvent[] = Array.from({ length: 7 }, (_, i) => ({
   seq: i + 1,
   type: i === 6 ? 'auction_settled' : 'message_received',
@@ -83,7 +80,10 @@ function mockFetch(
   const mock = vi.fn((url: string, options?: RequestInit) => {
     if (url === '/api/auth/me')
       return session ? respond(session) : respond({ detail: 'Sign in required.' }, 401);
-    if (url === '/api/admin/users') return respond({ users: [admin.user, alice.user] });
+    if (url === '/api/lab/catalog')
+      return respond({ mechanisms: catalog, default_model: 'test-model' });
+    if (url === '/api/lab/strategies' && options?.method !== 'POST')
+      return respond({ strategies: [uploaded] });
     return handler(url, options);
   });
   vi.stubGlobal('fetch', mock);
@@ -115,7 +115,7 @@ afterEach(() => {
 });
 
 describe('administrator workbench', () => {
-  it('creates an assigned auction and includes the session CSRF token', async () => {
+  it('creates a strategy experiment and includes the session CSRF token', async () => {
     const fetchMock = mockFetch((url, options) => {
       if (url === '/api/runs' && options?.method === 'POST') return respond(created, 201);
       if (url === '/api/runs') return respond({ runs: [] });
@@ -125,13 +125,6 @@ describe('administrator workbench', () => {
     });
     render(<App />);
     await userEvent.click(await screen.findByRole('button', { name: 'New experiment' }));
-    await within(screen.getByRole('combobox', { name: 'Bidder 1 account' })).findByRole('option', {
-      name: 'alice',
-    });
-    await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: 'Bidder 1 account' }),
-      'user-1',
-    );
     await userEvent.click(screen.getByRole('button', { name: 'Create auction →' }));
     await screen.findByText('Ready to open');
     const call = fetchMock.mock.calls.find(
@@ -139,7 +132,7 @@ describe('administrator workbench', () => {
     );
     expect(JSON.parse(call?.[1]?.body as string).bidders[0]).toMatchObject({
       id: 'bidder_1',
-      owner_user_id: 'user-1',
+      valuation: 1000,
     });
     expect(call?.[1]?.headers).toMatchObject({ 'X-CSRF-Token': 'admin-csrf' });
     expect(screen.getAllByText('Waiting')).toHaveLength(3);
@@ -181,9 +174,97 @@ describe('administrator workbench', () => {
     });
   });
 
+  it('pins a Markdown version, call cap and model without a key in the run configuration', async () => {
+    const create = vi.fn();
+    render(<Setup onCreate={create} busy={false} assets={[uploaded]} catalog={catalog} />);
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'Bidder 1 strategy' }),
+      uploaded.id,
+    );
+    await userEvent.clear(screen.getByLabelText('OpenAI model'));
+    await userEvent.type(screen.getByLabelText('OpenAI model'), 'experiment-model');
+    expect(screen.queryByLabelText(/API key/i)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Create auction →' }));
+    const payload = JSON.parse(JSON.stringify(create.mock.calls[0][0]));
+    expect(payload).toMatchObject({ llm_model: 'experiment-model', max_llm_calls: 25 });
+    expect(payload.bidders[0].agent_id).toBe(uploaded.id);
+    expect(payload.bidders[0]).not.toHaveProperty('strategy');
+  });
+
+  it('sends a transient key only for the current Markdown seat and clears it when leaving', async () => {
+    let current: Run = {
+      ...created,
+      llm_model: 'test-model',
+      max_llm_calls: 8,
+      next_actor: 'auctioneer',
+      bidders: created.bidders.map((bidder, i) =>
+        i === 0 ? { ...bidder, agent_id: uploaded.id, agent_kind: 'markdown' } : bidder,
+      ),
+    };
+    const fetchMock = mockFetch((url, options) => {
+      if (url.endsWith('/advance') && options?.method === 'POST') {
+        current = {
+          ...current,
+          status: 'collecting',
+          next_actor: current.next_actor === 'auctioneer' ? 'bidder_1' : 'bidder_2',
+          event_count: current.event_count + 1,
+        };
+        return respond(current);
+      }
+      return runRoutes(current)(url);
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: /GPU time allocation/ }));
+    await userEvent.type(
+      await screen.findByLabelText('Your OpenAI API key'),
+      'unit-test-transient',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Step once →' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Step once →' }));
+    const advances = fetchMock.mock.calls
+      .filter(([url]) => url.endsWith('/advance'))
+      .map(([, options]) => JSON.parse(options?.body as string));
+    expect(advances).toEqual([
+      { expected_event_count: 1 },
+      { expected_event_count: 2, api_key: 'unit-test-transient', model: 'test-model' },
+    ]);
+    await userEvent.click(screen.getByRole('button', { name: 'Auction runs' }));
+    await userEvent.click(await screen.findByRole('button', { name: /GPU time allocation/ }));
+    expect(await screen.findByLabelText('Your OpenAI API key')).toHaveValue('');
+  });
+
+  it('uploads the original text and file type to the strategy library', async () => {
+    const fetchMock = mockFetch((url, options) => {
+      if (url === '/api/lab/strategies' && options?.method === 'POST')
+        return respond(uploaded, 201);
+      return respond({ runs: [] });
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Strategy library' }));
+    const source = '# Bidder\n  Sizing rule.\n';
+    const file = new File([source], 'frugal.md', { type: 'text/markdown' });
+    Object.defineProperty(file, 'arrayBuffer', {
+      value: async () => new TextEncoder().encode(source).buffer,
+    });
+    await userEvent.upload(await screen.findByLabelText('Python class or Agent Markdown'), file);
+    expect(screen.getByLabelText('Strategy name')).toHaveValue('frugal');
+    expect(screen.getByLabelText('Strategy name')).toBeValid();
+    // jsdom's native file validity does not see user-event's FileList.
+    fireEvent.submit(screen.getByRole('form', { name: 'Upload a strategy' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('is ready');
+    const upload = fetchMock.mock.calls.find(
+      ([url, options]) => url === '/api/lab/strategies' && options?.method === 'POST',
+    );
+    expect(JSON.parse(upload?.[1]?.body as string)).toEqual({
+      name: 'frugal',
+      kind: 'markdown',
+      source,
+    });
+  });
+
   it('creates a common-value Japanese run with three private signals and a shared strategy', async () => {
     const create = vi.fn();
-    render(<Setup onCreate={create} busy={false} users={[]} />);
+    render(<Setup onCreate={create} busy={false} catalog={catalog} />);
     await userEvent.selectOptions(screen.getByLabelText('Auction format'), 'japanese_auction');
     await userEvent.selectOptions(screen.getByLabelText('Value model'), 'common_value_average');
     await userEvent.selectOptions(screen.getByLabelText('Common-value strategy'), 'signal_fixed');
@@ -205,7 +286,7 @@ describe('administrator workbench', () => {
 
   it('sends distinct XOR item IDs and private package values from the auction form', async () => {
     const create = vi.fn();
-    render(<Setup onCreate={create} busy={false} users={[]} />);
+    render(<Setup onCreate={create} busy={false} catalog={catalog} />);
     await userEvent.selectOptions(screen.getByLabelText('Auction format'), 'xor_combinatorial');
     await userEvent.click(screen.getByRole('button', { name: 'Create auction →' }));
     expect(create).toHaveBeenCalledWith(
@@ -287,7 +368,6 @@ describe('administrator workbench', () => {
     await userEvent.click(await screen.findByRole('button', { name: /GPU time allocation/ }));
     expect(await screen.findByText('800')).toBeInTheDocument();
     expect(screen.getByText('720')).toBeInTheDocument();
-    expect(screen.getByText('Administrator view:', { exact: false })).toBeInTheDocument();
   });
 
   it('replays historical state without leaking the final allocation', async () => {
@@ -353,112 +433,15 @@ describe('administrator workbench', () => {
   });
 });
 
-describe('participant permissions', () => {
-  it('shows a public English bid while keeping the bidder’s valuation and budget private', async () => {
-    const englishRun: Run = {
-      ...userRun,
-      mechanism: 'english_auction',
-      status: 'collecting',
-      current_price: 940,
-      leader_id: 'bidder_2',
-      round: 3,
-      bids: { bidder_2: 940 },
-      results: null,
-    };
-    mockFetch(runRoutes(englishRun), alice);
-    render(<App />);
-    await userEvent.click(await screen.findByRole('button', { name: /GPU time allocation/ }));
-    expect(await screen.findByText('Bidding · round 3')).toBeInTheDocument();
-    const birch = screen.getByRole('row', { name: /Birch/ });
-    expect(within(birch).getByText('940')).toBeInTheDocument();
-    expect(within(birch).getByText('LEADING')).toBeInTheDocument();
-    expect(within(birch).getAllByText('Private')).toHaveLength(4);
-  });
-
-  it('shows only own private amounts and no administrative controls', async () => {
-    mockFetch(runRoutes(userRun), alice);
-    render(<App />);
-    await userEvent.click(await screen.findByRole('button', { name: /GPU time allocation/ }));
-    const table = await screen.findByRole('table');
-    expect(within(table).getByText('800')).toBeInTheDocument();
-    expect(within(table).queryByText('720')).not.toBeInTheDocument();
-    expect(within(table).queryByText('960')).not.toBeInTheDocument();
-    expect(within(table).queryByText('1,200')).not.toBeInTheDocument();
-    expect(within(table).getAllByText('Private').length).toBeGreaterThan(4);
-    expect(screen.queryByRole('button', { name: /New experiment/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Step once/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Auto-play/ })).not.toBeInTheDocument();
-    expect(screen.getByText('Your surplus')).toBeInTheDocument();
-  });
-
-  it('distinguishes a private all-pay revenue from the participant’s own nonzero payment', async () => {
-    const allPayUserRun: Run = {
-      ...userRun,
-      mechanism: 'all_pay_sealed_bid',
-      results: {
-        ...userRun.results!,
-        outcomes: [
-          {
-            bidder_id: 'bidder_1',
-            valuation: 1000,
-            bid: 800,
-            payment: 800,
-            utility: -800,
-            won: false,
-          },
-        ],
-      },
-    };
-    mockFetch(runRoutes(allPayUserRun), alice);
-    render(<App />);
-    await userEvent.click(await screen.findByRole('button', { name: /GPU time allocation/ }));
-    const revenue = (await screen.findByText('Seller revenue')).closest('div')!;
-    expect(within(revenue).getByText('Private')).toBeInTheDocument();
-    const aster = screen.getByRole('row', { name: /Aster/ });
-    expect(within(aster).getAllByText('800')).toHaveLength(2);
-    expect(within(aster).getByText('-800')).toBeInTheDocument();
-    const birch = screen.getByRole('row', { name: /Birch/ });
-    expect(within(birch).getAllByText('Private')).toHaveLength(5);
-  });
-
-  it('shows own submitted bid during collection without inferring opponents’ bids', async () => {
-    const collecting: Run = { ...userRun, status: 'collecting', results: null, event_count: 4 };
-    mockFetch(runRoutes(collecting), alice);
-    render(<App />);
-    await userEvent.click(await screen.findByRole('button', { name: /GPU time allocation/ }));
-    expect(await screen.findByText('800')).toBeInTheDocument();
-    expect(screen.getAllByText('Private').length).toBeGreaterThan(4);
-  });
-});
-
 describe('account sessions', () => {
-  it('registers a regular account and opens its empty assigned workspace', async () => {
-    const fetchMock = mockFetch((url, options) => {
-      if (url === '/api/auth/register' && options?.method === 'POST') return respond(alice, 201);
-      return respond({ runs: [] });
-    }, null);
-    render(<App />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Create an account' }));
-    await userEvent.type(screen.getByRole('textbox', { name: 'Username' }), 'alice');
-    await userEvent.type(screen.getByLabelText('Password'), 'short');
-    await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
-    expect(await screen.findByText('No assigned auctions yet')).toBeInTheDocument();
-    expect(screen.getByText('Participant')).toBeInTheDocument();
-    const call = fetchMock.mock.calls.find(([url]) => url === '/api/auth/register');
-    expect(JSON.parse(call?.[1]?.body as string)).toEqual({
-      username: 'alice',
-      password: 'short',
-    });
-  });
-
-  it('logs in and restores the role from the server response', async () => {
+  it('opens the Experiment Lab after a successful sign-in', async () => {
     mockFetch((url) => (url === '/api/auth/login' ? respond(admin) : respond({ runs: [] })), null);
     render(<App />);
     await userEvent.type(await screen.findByRole('textbox', { name: 'Username' }), 'researcher');
     await userEvent.type(screen.getByLabelText('Password'), 'administrator-password');
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     expect(await screen.findByRole('button', { name: 'New experiment' })).toBeInTheDocument();
-    expect(screen.getByText('Administrator')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Experiment Lab' })).toBeInTheDocument();
   });
 
   it('clears cached auction data on logout and sends a CSRF-protected request', async () => {

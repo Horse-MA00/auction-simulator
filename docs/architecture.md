@@ -1,39 +1,37 @@
 # Architecture
 
-The implementation is a modular Python service and a React client. It supports three single-item sealed-bid formats, English, Dutch and Japanese single-item auctions, and sealed XOR package auctions. Administrators run scripted experiments. Auctioneers host auctions in which assigned participants submit manual actions.
+The implementation is a modular Python service and a React client. It supports three single-item sealed-bid formats, English, Dutch and Japanese single-item auctions, and sealed XOR package auctions. Experiment Lab runs programmed and LLM bidder strategies under a scripted auctioneer.
 
 ```text
-React experiment / auctioneer / bidder workspaces
+React Experiment Lab
     │ Session cookie + REST commands and reads / WebSocket events
     ▼
 FastAPI authentication and account authorization
-    │ advance one scheduled actor, run an experiment, or submit a manual action
+    │ advance one scheduled actor or run an experiment to settlement
     ▼
-Receiver and synchronizer ← Scripted auctioneer / scripted and human bidders
+Receiver and synchronizer ← Scripted auctioneer / built-in, Python or LLM bidders
     │ validate sender, session, round, order and action
     ▼
 Deterministic mechanism rules and settlement
     │ snapshot + ordered events in one transaction
     ▼
 SQLAlchemy store (SQLite or PostgreSQL)
-    │ replay reducer + account-specific projection
+    │ replay reducer and experiment access checks
     ▼
 Authorized run, event, replay and export views
 ```
 
 ## Responsibilities
 
-The **API** authenticates account sessions and exposes run creation, progression, observation, replay and export. Administrators configure and execute scripted experiments. Auctioneers operate their own hosted runs and use registered usernames to assign bidder seats. An assigned bidder can submit a typed action in a hosted run on its turn. The API binds the action to the authenticated bidder before sending it to the receiver. Both modes use the same mechanism rules and storage.
+The **API** authenticates lab accounts and exposes experiment creation, execution, inspection, replay and export. The receiver binds each strategy action to its scheduled seat.
 
-The **authentication service** stores Argon2id password hashes and opaque sessions. The browser receives a 12-hour HttpOnly, SameSite=Strict cookie; the database stores only its token hash. Registration always creates a bidder account. Administrator and auctioneer creation or promotion require the local operator CLI. An additive role grant preserves the existing account schema. Logout and role promotion revoke sessions. Database-backed rate limits bound login and registration attempts across processes.
+The **authentication service** stores Argon2id password hashes and opaque sessions. The administrator CLI provisions lab accounts. Login issues a 12-hour HttpOnly, SameSite=Strict cookie. The database stores its token hash and enforces the login rate limit across processes. Logout revokes the session.
 
-The **access projection** applies the same ownership policy to ordinary reads, lists, events, replay, export and WebSockets. It removes other bidders' private fields before serialization. The administrator view includes all bidder data, including live sealed bids, for experiment inspection. That operator privilege is never added to a scripted bidder's observation.
-
-The **scripted auctioneer** follows the scheduled mechanism control action. In hosted mode the auctioneer account triggers each control action so the receiver can wait for the assigned bidders. The **scripted bidder** selects a strategy from its configuration and receives only its own private inputs and the mechanism's public observation. Each scripted bidder can use a different strategy in a private-value experiment. In the three-bidder Japanese common-value benchmark, the cohort shares a policy so that participants can interpret each other's observed exits.
+The **scripted auctioneer** follows the scheduled mechanism control action. The **scripted bidder** selects a strategy from its configuration and receives only its own private inputs and the mechanism's public observation. Each scripted bidder can use a different strategy in a private-value experiment. In the three-bidder Japanese common-value benchmark, the cohort shares a policy so that participants can interpret each other's observed exits.
 
 The **receiver** is the only path for agent actions. It checks a message against the actor bound by the orchestrator, the run and the current phase. It rejects unknown senders, stale rounds, duplicate/conflicting messages and illegal actions. Invalid messages are recorded without advancing the auction state. Retries of the same message are idempotent.
 
-The **rule engine** (`engine.py`) dispatches on the run's `mechanism` to a mechanism object in `mechanisms.py`. A mechanism owns the next scheduled actor, action validation, event application, settlement and which settlement amounts an ordinary account may see. The three sealed-bid mechanisms share scheduling and allocation: the highest bid at or above the reserve wins and ties follow the configured bidder order. They differ only in payments:
+The **rule engine** (`engine.py`) dispatches on the run's `mechanism` to a mechanism object in `mechanisms.py`. A mechanism owns the next scheduled actor, action validation, event application, settlement and the information each bidder can observe. The three sealed-bid mechanisms share scheduling and allocation: the highest bid at or above the reserve wins and ties follow the configured bidder order. They differ only in payments:
 
 | Mechanism | Winner pays | Other bidders pay |
 | --- | --- | --- |
@@ -61,20 +59,18 @@ The table describes the sealed-bid lifecycle. Sealed and XOR submissions are col
 
 ## Information access
 
-An administrator can inspect and advance all scripted experiments. Experiment inspection includes live bids. An auctioneer can advance only their own hosted run and sees its public projection. In open auctions that includes the public clearing price.
+Lab administrators can inspect built-in experiments and their own experiments with uploaded strategies. The experiment view includes live bids, valuations and private strategy inputs. Each agent receives only its own private information and public observations permitted by its auction mechanism.
 
-A bidder account can inspect only runs containing an assigned seat. Its own bidders' inputs, submissions and outcome rows are visible. An open auction shares its resolved public prices and actions with all assigned viewers. For sealed auctions, other bidders' inputs and submissions stay private. First- and second-price revenue is hidden unless the account owns the winner. All-pay and XOR revenue is hidden unless the account owns every bidder. The XOR allocation identifies winning bidders and their items, while winning amounts stay in authorized outcome rows.
+Lists, details, replay, event streams and exports enforce the same experiment access policy. Replay reconstructs only the chosen event prefix. Exports require settlement. WebSocket sessions are rechecked during streaming so logout and expiry close the connection.
 
-Each scripted bidder receives only its own private fields and permitted public information from the agent observation interface.
+Authenticated HTTP mutations require a session-specific `X-CSRF-Token`; login requires JSON and validates any supplied Origin. The configured Origin allowlist also applies to WebSockets. On Render, the service's platform-provided `RENDER_EXTERNAL_URL` is included at startup; custom domains require explicit configuration. Trust is never derived from request Host or forwarded headers. Frontend and API use a shared origin or the Vite development proxy, without permissive CORS. The default local deployment binds to loopback. HTTPS deployments should set `AUCTION_COOKIE_SECURE=true`.
 
-Event payloads are projected by an explicit allowlist. Rejected raw messages are redacted for ordinary users even if the actor is theirs, because their payloads may contain arbitrary data. Replay reconstructs an event prefix before projection so a later settlement does not leak into an earlier state. Exports require a settled run and retain the caller's access restrictions. WebSocket authentication is checked again during streaming so logout or expiry closes the connection.
+## External bidder decisions
 
-Authenticated HTTP mutations require a session-specific `X-CSRF-Token`; registration and login require JSON and validate any supplied Origin. The configured Origin allowlist also applies to WebSockets. On Render, the service's platform-provided `RENDER_EXTERNAL_URL` is included at startup; custom domains require explicit configuration. Trust is never derived from request Host or forwarded headers. Frontend and API use a shared origin or the Vite development proxy, without permissive CORS. The default local deployment binds to loopback. HTTPS deployments should set `AUCTION_COOKIE_SECURE=true`.
+An uploaded Python class or a Markdown-driven OpenAI bidder receives the filtered observation and returns a decision with `type` and `payload`. The receiver supplies the sender, run, round, and message ID. It uses the same mechanism validator and settlement rules as the built-in bidder. Uploaded assets belong to their author. A run records the version ID and SHA-256 digest for each external seat.
 
-## Boundaries for later work
+Under the run write lock, the receiver records a running attempt for the current actor and state revision. It releases the lock before running a sandbox or making an HTTPS request. On return it reacquires the lock, checks the actor, revision and claim and commits the decision with the attempt status. Concurrent callers receive a conflict. An interrupted worker's lease expires after 120 seconds. An OpenAI attempt consumes one call from the run's limit, including a timeout with an unknown upstream result.
 
-New strategies should implement the same observation-to-action interface. A future LLM adapter can construct a prompt from an observation and return a validated action. Such an adapter will need timeout, retry and cost controls before it is enabled. No model output should mutate state directly.
-
-The built-in v0 agents finish immediately, so the runner calls them inside the database transaction. A future network-based agent must make its request outside that transaction, then revalidate the expected phase and actor when its response returns. Holding the run/database lock during an LLM request would block progress; this runner must be extended before adding remote providers.
+Each Python decision runs in a fresh resource-limited Monty worker with only the projected observation as input. The trusted backend sends Markdown and the observation to the fixed OpenAI Responses endpoint using per-request credentials. A successful response must match a mechanism-specific action schema and pass the receiver's validation. Completed-run admin exports include attempt counts, outcomes, timings and available token counts. Replay reduces the stored event sequence.
 
 Integer credits make settlement exact. Analytical bidding strategies and the common-value clock are discretized benchmarks, with outcome differences at ties and price steps. New formats should define their legal transitions and public events alongside settlement tests.

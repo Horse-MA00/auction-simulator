@@ -42,20 +42,12 @@ python -m backend.auction_sim.admin create admin
 
 按提示輸入兩次自訂密碼（5–20 字元；輸入時不顯示）。不要把密碼放在 command arguments、GitHub 或本文件。
 
-完成後，用 `admin` 和剛設定的密碼在網站登入。其他人可透過網站註冊；admin 建立拍賣時，再於 bidder 的 **Assigned account** 選單指派帳戶。出價仍由目前的 80% scripted strategy 執行。
-
-若想將已註冊的帳戶提升為管理員，在同一個 Shell 執行：
-
-```bash
-python -m backend.auction_sim.admin promote YOUR_USERNAME
-```
-
-提升權限後，該帳戶需重新登入。不要在本機預設 SQLite 執行這個命令來設定雲端 admin，兩者是不同資料庫。
+完成後，開啟網站首頁 **Experiment Lab**，用 `admin` 和剛設定的密碼登入。每位需要使用實驗室的研究人員，均可由管理者在同一個 Render Shell 執行上述命令，以另一個可用的使用者名稱建立獨立帳戶。原有管理員可繼續使用既有帳戶。
 
 ## 4. 驗證與後續更新
 
 - 開啟網站的 `/api/health`，應顯示 `{"status":"ok"}`。
-- 註冊一個普通帳戶，再用 admin 建立並指派 bidder；切回普通帳戶確認只能看到自己的出價。
+- 登入 **Experiment Lab**，建立第一價格密封拍賣，為每個席位選擇內建策略。執行至結算，再開啟重播核對得標者及付款。
 - 重新部署後確認帳戶和拍賣仍存在。
 - 後續將程式 push 到 `auction-simulator-v0`，由 Render 的 auto-deploy 設定決定是否自動部署；也可在 Dashboard 使用 Manual Deploy。
 - 想用自訂域名時，先在 Render Settings → Custom Domains 完成 DNS 和 TLS 設定，再把新 origin 加入 `AUCTION_ALLOWED_ORIGINS`，多個 origin 用逗號分隔。Render 自己的網址會自動保留在允許清單中。若舊 Blueprint 曾替此變數設定 self-reference，請將它改成自訂域名的明確值。
@@ -67,8 +59,6 @@ python -m backend.auction_sim.admin promote YOUR_USERNAME
 **Build 找不到 Dockerfile：** 確認使用 `auction-simulator-v0` branch、repository 根目錄，以及 `./Dockerfile`，不要選 frontend 子目錄。
 
 **Database connection failed：** 確認 database 已可用、兩個服務同區，且 `AUCTION_DATABASE_URL` 使用 Blueprint 引用的 Internal Database URL。
-
-**普通使用者看到空列表：** 管理員尚未把 bidder 指派給這個帳戶。這不是登入錯誤。
 
 **找不到 Shell：** Free Web Service 不提供 Shell。本文件採用付費 Web Service，因此可在服務內直接執行 admin CLI。
 

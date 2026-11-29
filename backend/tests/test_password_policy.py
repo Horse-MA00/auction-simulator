@@ -14,17 +14,6 @@ def client(tmp_path):
 
 
 @pytest.mark.parametrize("length,accepted", [(4, False), (5, True), (20, True), (21, False)])
-def test_registration_length_boundaries_and_login(client, length, accepted):
-    credentials = {"username": "participant", "password": "a" * length}
-    response = client.post("/api/auth/register", json=credentials)
-    assert response.status_code == (201 if accepted else 422)
-    if accepted:
-        assert client.post("/api/auth/login", json=credentials).status_code == 200
-    else:
-        assert client.app.state.auth.list_users() == []
-
-
-@pytest.mark.parametrize("length,accepted", [(4, False), (5, True), (20, True), (21, False)])
 def test_admin_creation_length_boundaries_and_login(client, length, accepted):
     auth = client.app.state.auth
     password = "b" * length
@@ -38,7 +27,8 @@ def test_admin_creation_length_boundaries_and_login(client, length, accepted):
     else:
         with pytest.raises(AuthError, match="5–20"):
             auth.create_admin("administrator", password)
-        assert auth.list_users() == []
+        with auth.store.reader() as conn:
+            assert conn.execute("SELECT id FROM users").fetchone() is None
 
 
 def test_existing_long_password_can_still_log_in(client):

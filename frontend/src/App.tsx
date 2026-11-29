@@ -1,13 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, credits, humanize, request, SESSION_EXPIRED, setCsrfToken } from './api';
-import type { AuctionEvent, BidderAction, Run, RunConfig, RunSummary, Session, User } from './api';
+import type {
+  AuctionEvent,
+  LabStrategy,
+  StrategyCatalog,
+  Run,
+  RunConfig,
+  RunSummary,
+  Session,
+} from './api';
+import { StrategyLibrary } from './StrategyLibrary';
+import Comparison from './Comparison';
+import AgentAttempts from './AgentAttempts';
 import AuthScreen from './AuthScreen';
 import Brand from './Brand';
 import { Metrics, BidderResults } from './AuctionPanels';
 import { Setup } from './AuctionSetup';
-import { ManualAction } from './ManualAction';
 import { isOpenAuction, mechanismInfo } from './auction-options';
-import { portalForRole, portalFromPath, portals } from './portals';
 import RunDirectory from './RunDirectory';
 
 const statusLabel: Record<Run['status'], string> = {
@@ -23,8 +32,6 @@ function describeEvent(event: AuctionEvent): string {
   const payload = event.payload;
   if (typeof payload.reason === 'string') return payload.reason;
   if (typeof payload.message === 'string') return payload.message;
-  if (event.payload.redacted === true)
-    return 'Private bidder message recorded. Details are not visible to this account.';
   const fields = Object.entries(payload)
     .filter(([key]) => !['bidders', 'results', 'outcomes', 'config'].includes(key))
     .slice(0, 3);
@@ -100,36 +107,6 @@ export default function App() {
       </div>
     );
   if (!session) return <AuthScreen onAuthenticated={authenticate} notice={notice} />;
-  const requestedPortal = portalFromPath(window.location.pathname);
-  if (requestedPortal && requestedPortal !== session.user.role) {
-    const entry = portals[session.user.role];
-    return (
-      <div className="access-page">
-        <header className="access-bar">
-          <Brand />
-        </header>
-        <main className="access-stage">
-          <section className="access-pass" aria-labelledby="portal-mismatch">
-            <div className="access-band">
-              <h1 id="portal-mismatch">Choose your entrance</h1>
-            </div>
-            <div className="access-form">
-              <p>
-                {session.user.username} has access to {entry.label}.
-              </p>
-              {notice && <p role="alert">{notice}</p>}
-              <a className="button primary" href={portalForRole(session.user.role)}>
-                Open {entry.label}
-              </a>
-              <button className="button quiet" disabled={logoutBusy} onClick={() => void logout()}>
-                Sign out
-              </button>
-            </div>
-          </section>
-        </main>
-      </div>
-    );
-  }
   return (
     <Workbench
       key={session.user.id}
@@ -152,13 +129,18 @@ function Workbench({
   logoutBusy: boolean;
   sessionNotice: string;
 }) {
-  const isAdmin = session.user.role === 'admin';
-  const isHost = session.user.role === 'auctioneer';
-  const isOperator = isAdmin || isHost;
-  const [page, setPage] = useState<'directory' | 'setup' | 'run'>('directory');
+  const [page, setPage] = useState<'directory' | 'setup' | 'run' | 'library' | 'compare'>(
+    'directory',
+  );
+  const [assets, setAssets] = useState<LabStrategy[]>([]);
+  const [defaultModel, setDefaultModel] = useState('');
+  const [catalog, setCatalog] = useState<StrategyCatalog | null>(null);
+  const [labLoaded, setLabLoaded] = useState(false);
+  const [labRequest, retryLab] = useState(0);
+  const [apiKey, setApiKey] = useState('');
+  const keyInput = useRef<HTMLInputElement>(null);
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const [users, setUsers] = useState<User[]>([]);
   const [run, setRun] = useState<Run | null>(null);
   const [history, setHistory] = useState<RunSummary[]>([]);
   const [events, setEvents] = useState<AuctionEvent[]>([]);
@@ -182,6 +164,30 @@ function Workbench({
     };
   }, []);
 
+  useEffect(() => {
+    if (!['setup', 'library', 'compare'].includes(page)) return;
+    let active = true;
+    setLabLoaded(false);
+    setError('');
+    Promise.all([
+      request<{ strategies: LabStrategy[] }>('/lab/strategies'),
+      request<{ mechanisms: StrategyCatalog; default_model: string }>('/lab/catalog'),
+    ])
+      .then(([library, builtin]) => {
+        if (!active) return;
+        setAssets(library.strategies);
+        setCatalog(builtin.mechanisms);
+        setDefaultModel(builtin.default_model);
+        setLabLoaded(true);
+      })
+      .catch((cause) => {
+        if (active) setError(errorText(cause));
+      });
+    return () => {
+      active = false;
+    };
+  }, [page, labRequest]);
+
   const refreshHistory = useCallback(async () => {
     const response = await request<{ runs: RunSummary[] }>('/runs');
     if (mounted.current) {
@@ -191,25 +197,11 @@ function Workbench({
   }, []);
   useEffect(() => {
     refreshHistory().catch((e) => setError(`Cannot reach the backend. ${errorText(e)}`));
-    if (isAdmin)
-      request<{ users: User[] }>('/admin/users')
-        .then((response) => {
-          if (mounted.current) setUsers(response.users);
-        })
-        .catch((cause) => setError(errorText(cause)));
-  }, [refreshHistory, isAdmin]);
-  useEffect(() => {
     const timer = setInterval(() => {
       void refreshHistory().catch(() => {});
-      if (isAdmin)
-        void request<{ users: User[] }>('/admin/users')
-          .then((response) => {
-            if (mounted.current) setUsers(response.users);
-          })
-          .catch(() => {});
     }, 5000);
     return () => clearInterval(timer);
-  }, [refreshHistory, isAdmin]);
+  }, [refreshHistory]);
 
   const refresh = useCallback(async (id: string) => {
     const [next, log] = await Promise.all([
@@ -225,6 +217,14 @@ function Workbench({
   }, []);
 
   const runId = run?.id;
+  useEffect(() => {
+    if (runId) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('run', runId);
+      window.history.replaceState(null, '', url);
+    }
+  }, [runId]);
+
   useEffect(() => {
     if (!runId) return;
     let stopped = false;
@@ -276,7 +276,14 @@ function Workbench({
     };
   }, [runId, refresh]);
 
-  function leaveRun(destination: 'directory' | 'setup') {
+  function leaveRun(destination: 'directory' | 'setup' | 'library' | 'compare') {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('run')) {
+      url.searchParams.delete('run');
+      window.history.replaceState(null, '', url);
+    }
+    if (destination !== page) setLabLoaded(false);
+    setApiKey('');
     setPlaying(false);
     setRun(null);
     setReplay(null);
@@ -290,15 +297,14 @@ function Workbench({
     headingRef.current?.focus();
   }
 
-  async function create(config: RunConfig, bidderUsernames?: Record<string, string>) {
-    if (!isOperator) return;
+  async function create(config: RunConfig) {
     setBusy(true);
     setError('');
     setPlaying(false);
     try {
-      const next = await request<Run>(isHost ? '/host/runs' : '/runs', {
+      const next = await request<Run>('/runs', {
         method: 'POST',
-        body: JSON.stringify(isHost ? { config, bidder_usernames: bidderUsernames } : config),
+        body: JSON.stringify(config),
       });
       if (!mounted.current) return;
       activeId.current = next.id;
@@ -318,37 +324,77 @@ function Workbench({
     }
   }
 
-  async function select(id: string) {
-    setBusy(true);
-    setError('');
-    setPlaying(false);
-    setRun(null);
-    setEvents([]);
-    setReplay(null);
-    setReplayThrough(null);
-    setReplayLoading(false);
-    ++replayRequest.current;
-    activeId.current = id;
-    setPage('run');
-    headingRef.current?.focus();
-    try {
-      await refresh(id);
-    } catch (e) {
-      setPage('directory');
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
+  const select = useCallback(
+    async (id: string) => {
+      setApiKey('');
+      setBusy(true);
+      setError('');
+      setPlaying(false);
+      setRun(null);
+      setEvents([]);
+      setReplay(null);
+      setReplayThrough(null);
+      setReplayLoading(false);
+      ++replayRequest.current;
+      activeId.current = id;
+      setPage('run');
+      headingRef.current?.focus();
+      try {
+        await refresh(id);
+      } catch (e) {
+        setPage('directory');
+        setError(errorText(e));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refresh],
+  );
+
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('run');
+    if (id && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) {
+      void select(id);
     }
-  }
+  }, [select]);
+
+  const hasMarkdown = !!run?.bidders.some((bidder) => bidder.agent_kind === 'markdown');
+  const hasExternal = !!run?.bidders.some((bidder) => bidder.agent_id);
+  useEffect(() => {
+    if (run?.status === 'settled') setApiKey('');
+  }, [run?.status]);
 
   const progressRun = useCallback(
     async (action: 'advance' | 'execute') => {
       const id = activeId.current;
-      if (!id || !isOperator || (action === 'execute' && !isAdmin)) return;
+      if (!id) return;
+      if (!run || run.id !== id || replayThrough !== null || run.status === 'settled') return;
+      const usesKey =
+        hasMarkdown &&
+        (action === 'execute' ||
+          run.bidders.some(
+            (bidder) => bidder.id === run.next_actor && bidder.agent_kind === 'markdown',
+          ));
+      if (usesKey && !apiKey.trim()) {
+        setError('Enter your OpenAI API key for this bidder’s turn.');
+        setPlaying(false);
+        keyInput.current?.focus();
+        return;
+      }
       setBusy(true);
       setError('');
       try {
-        const next = await request<Run>(`/runs/${id}/${action}`, { method: 'POST' });
+        const next = await request<Run>(`/runs/${id}/${action}`, {
+          method: 'POST',
+          ...(hasExternal
+            ? {
+                body: JSON.stringify({
+                  expected_event_count: run.event_count,
+                  ...(usesKey ? { api_key: apiKey.trim(), model: run.llm_model } : {}),
+                }),
+              }
+            : {}),
+        });
         if (activeId.current !== id) return;
         setRun(next);
         if (next.status === 'settled') setPlaying(false);
@@ -360,28 +406,8 @@ function Workbench({
         setBusy(false);
       }
     },
-    [refresh, isAdmin, isOperator],
+    [refresh, run, replayThrough, apiKey, hasMarkdown, hasExternal],
   );
-
-  async function submitAction(action: BidderAction) {
-    const id = activeId.current;
-    if (!id || isOperator || busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      const next = await request<Run>(`/runs/${id}/actions`, {
-        method: 'POST',
-        body: JSON.stringify(action),
-      });
-      if (activeId.current !== id) return;
-      setRun(next);
-      await refresh(id);
-    } catch (cause) {
-      setError(errorText(cause));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   useEffect(() => {
     if (!playing || busy || !run || run.status === 'settled' || replayThrough !== null) return;
@@ -422,16 +448,14 @@ function Workbench({
   const phases: Run['status'][] = ['created', 'collecting', 'closed', 'settled'];
   const heading =
     page === 'directory'
-      ? isAdmin
-        ? 'Auction experiments'
-        : isHost
-          ? 'Hosted auctions'
-          : 'Assigned auctions'
+      ? 'Experiment Lab'
       : page === 'setup'
-        ? isHost
-          ? 'Host a new auction'
-          : 'New experiment'
-        : (run?.item_name ?? 'Opening auction…');
+        ? 'New experiment'
+        : page === 'library'
+          ? 'Strategy library'
+          : page === 'compare'
+            ? 'Compare strategies'
+            : (run?.item_name ?? 'Opening auction…');
   return (
     <div className="workspace">
       <a href="#workspace-heading" className="skip-link">
@@ -440,10 +464,7 @@ function Workbench({
       <header className="masthead">
         <Brand />
         <div className="account-menu">
-          <span className="account-name">
-            {session.user.username}
-            <small>{isAdmin ? 'Administrator' : isHost ? 'Auctioneer' : 'Participant'}</small>
-          </span>
+          <span className="account-name">{session.user.username}</span>
           <button className="button quiet" disabled={logoutBusy || busy} onClick={onLogout}>
             {logoutBusy ? 'Signing out…' : 'Sign out'}
           </button>
@@ -461,16 +482,25 @@ function Workbench({
               <span aria-hidden="true" className="nav-icon list-icon" />
               Auction runs
             </button>
-            {isOperator && (
+            <button
+              aria-current={page === 'setup' ? 'page' : undefined}
+              disabled={busy}
+              onClick={() => leaveRun('setup')}
+            >
+              <span aria-hidden="true" className="nav-icon plus-icon" />
+              New experiment
+            </button>
+            {(['library', 'compare'] as const).map((destination) => (
               <button
-                aria-current={page === 'setup' ? 'page' : undefined}
+                key={destination}
+                aria-current={page === destination ? 'page' : undefined}
                 disabled={busy}
-                onClick={() => leaveRun('setup')}
+                onClick={() => leaveRun(destination)}
               >
-                <span aria-hidden="true" className="nav-icon plus-icon" />
-                {isHost ? 'New hosted auction' : 'New experiment'}
+                <span className="nav-icon list-icon" aria-hidden="true" />
+                {destination === 'library' ? 'Strategy library' : 'Compare strategies'}
               </button>
-            )}
+            ))}
           </nav>
           {page === 'run' && run && (
             <div className="rail-scope">
@@ -510,13 +540,13 @@ function Workbench({
                   {heading}
                 </h1>
               </div>
-              {page === 'directory' && isOperator && (
+              {page === 'directory' && (
                 <button
                   className="button primary"
                   disabled={busy}
                   onClick={() => leaveRun('setup')}
                 >
-                  {isHost ? 'Host an auction' : 'Create an auction'}
+                  Create an experiment
                 </button>
               )}
             </header>
@@ -529,19 +559,38 @@ function Workbench({
               <RunDirectory
                 history={history}
                 loaded={historyLoaded}
-                isAdmin={isAdmin}
-                isHost={isHost}
                 busy={busy}
                 onSelect={select}
                 labels={statusLabel}
               />
-            ) : page === 'setup' && isOperator ? (
+            ) : ['setup', 'library', 'compare'].includes(page) && !labLoaded ? (
+              error ? (
+                <button className="button secondary" onClick={() => retryLab((n) => n + 1)}>
+                  Retry loading strategies
+                </button>
+              ) : (
+                <p role="status">Loading strategies…</p>
+              )
+            ) : page === 'library' ? (
+              <StrategyLibrary
+                assets={assets}
+                onUpload={(asset) =>
+                  setAssets((previous) => [
+                    asset,
+                    ...previous.filter((item) => item.id !== asset.id),
+                  ])
+                }
+              />
+            ) : page === 'compare' ? (
+              <Comparison strategies={assets} defaultModel={defaultModel} />
+            ) : page === 'setup' ? (
               <div className="setup-layout">
                 <Setup
-                  onCreate={(config, bidderUsernames) => void create(config, bidderUsernames)}
-                  hosted={isHost}
+                  onCreate={create}
                   busy={busy}
-                  users={users}
+                  assets={assets}
+                  catalog={catalog ?? {}}
+                  defaultModel={defaultModel}
                 />
               </div>
             ) : !run ? (
@@ -590,6 +639,30 @@ function Workbench({
                       </div>
                     ))}
                   </div>
+                  {hasMarkdown && run.status !== 'settled' && replayThrough === null && (
+                    <fieldset className="lab-connection">
+                      <legend>OpenAI connection</legend>
+                      <label htmlFor="run-openai-key">Your OpenAI API key</label>
+                      <input
+                        id="run-openai-key"
+                        ref={keyInput}
+                        type="password"
+                        maxLength={1024}
+                        autoComplete="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        value={apiKey}
+                        disabled={busy || playing}
+                        aria-describedby="run-key-info"
+                        onChange={(event) => setApiKey(event.target.value)}
+                      />
+                      <p id="run-key-info">
+                        {run.llm_model} · Up to {run.max_llm_calls}{' '}
+                        {run.max_llm_calls === 1 ? 'call' : 'calls'} for this run. OpenAI bills your
+                        key. Leaving this run clears the key.
+                      </p>
+                    </fieldset>
+                  )}
                   <div className="run-actions">
                     <div className="stream-label">
                       <span className={connection === 'live' ? 'live-dot' : 'waiting-dot'} />
@@ -599,69 +672,51 @@ function Workbench({
                           ? 'Refreshing via REST · reconnecting'
                           : 'Connecting event stream…'}
                     </div>
-                    {isAdmin && (
-                      <div className="button-group">
+                    <div className="button-group">
+                      <button
+                        className="button secondary"
+                        disabled={
+                          busy || playing || run.status === 'settled' || replayThrough !== null
+                        }
+                        onClick={() => void progressRun('advance')}
+                      >
+                        Step once →
+                      </button>
+                      <button
+                        className="button primary"
+                        disabled={
+                          run.status === 'settled' || replayThrough !== null || (busy && !playing)
+                        }
+                        onClick={() => setPlaying((value) => !value)}
+                      >
+                        {playing ? 'Pause' : 'Auto-play'}
+                      </button>
+                      {(hasExternal || isOpenAuction(run.mechanism)) && (
                         <button
                           className="button secondary"
                           disabled={
                             busy || playing || run.status === 'settled' || replayThrough !== null
                           }
-                          onClick={() => void progressRun('advance')}
+                          onClick={() => void progressRun('execute')}
                         >
-                          Step once →
+                          Run to end
                         </button>
-                        <button
-                          className="button primary"
-                          disabled={
-                            run.status === 'settled' || replayThrough !== null || (busy && !playing)
-                          }
-                          onClick={() => setPlaying((value) => !value)}
-                        >
-                          {playing ? 'Pause' : 'Auto-play'}
-                        </button>
-                        {isOpenAuction(run.mechanism) && (
-                          <button
-                            className="button secondary"
-                            disabled={
-                              busy || playing || run.status === 'settled' || replayThrough !== null
-                            }
-                            onClick={() => void progressRun('execute')}
-                          >
-                            Run to end
-                          </button>
-                        )}
-                      </div>
-                    )}
-                    {isHost &&
-                      run.status !== 'settled' &&
-                      (run.next_actor === 'auctioneer' ? (
-                        <button
-                          className="button primary"
-                          disabled={busy || replayThrough !== null}
-                          onClick={() => void progressRun('advance')}
-                        >
-                          {run.status === 'created'
-                            ? 'Open bidding'
-                            : run.status === 'closed'
-                              ? 'Settle auction'
-                              : 'Advance auction'}
-                        </button>
-                      ) : (
-                        <p aria-live="polite">Waiting for the next bidder</p>
-                      ))}
+                      )}
+                    </div>
                   </div>
-                  {!isOperator && replayThrough === null && run.kind === 'hosted' && (
-                    <ManualAction
-                      run={run}
-                      user={session.user}
+                  {hasExternal && replayThrough === null && (
+                    <AgentAttempts
+                      key={run.id}
+                      runId={run.id}
+                      eventCount={run.event_count}
                       busy={busy}
-                      onSubmit={submitAction}
+                      bidders={run.bidders}
                     />
                   )}
                   {shown && (
                     <>
-                      <Metrics run={shown} role={session.user.role} />
-                      <BidderResults run={shown} user={session.user} />
+                      <Metrics run={shown} />
+                      <BidderResults run={shown} />
                     </>
                   )}
                   {replayLoading && (
@@ -669,15 +724,6 @@ function Workbench({
                       Loading state at event {replayThrough}…
                     </p>
                   )}
-                  <p className="observer-note">
-                    {isAdmin
-                      ? 'Administrator view: all submitted actions, private bidder values and results are visible.'
-                      : isHost
-                        ? 'Auctioneer view: follow public actions and the outcome. Sealed bids and private payments are hidden.'
-                        : isOpenAuction(run.mechanism)
-                          ? 'Participant view: this auction’s public actions are visible. Private values and budgets are limited to your assigned bidders.'
-                          : 'Participant view: your assigned bidders’ private values, bids and payments are visible.'}
-                  </p>
                 </section>
 
                 {run.status === 'settled' && (

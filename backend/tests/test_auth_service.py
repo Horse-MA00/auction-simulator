@@ -1,11 +1,13 @@
 """Persistence/security checks independent of HTTP and browser presentation."""
 
+import secrets
 import sqlite3
 import time
 
 import pytest
 
 from backend.auction_sim.auth import (
+    PASSWORDS,
     AuthError,
     AuthService,
     InvalidCredentials,
@@ -27,9 +29,9 @@ def auth(tmp_path):
 
 
 def test_password_and_session_secrets_are_not_stored_plaintext(auth):
-    user = auth.register("Alice", PASSWORD)
+    user = auth.create_admin("Alice", PASSWORD)
     session = auth.login("ALICE", PASSWORD)
-    assert user == {"id": user["id"], "username": "alice", "role": "user"}
+    assert user == {"id": user["id"], "username": "alice", "role": "admin"}
     assert auth.authenticate(session["token"])["user"] == user
     with auth.store.reader() as conn:
         stored_user = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
@@ -43,7 +45,7 @@ def test_password_and_session_secrets_are_not_stored_plaintext(auth):
 
 
 def test_logout_revokes_persisted_session(auth):
-    auth.register("alice", PASSWORD)
+    auth.create_admin("alice", PASSWORD)
     session = auth.login("alice", PASSWORD)
     reopened = AuthService(Store(auth.store.path))
     assert reopened.authenticate(session["token"]) is not None
@@ -53,7 +55,7 @@ def test_logout_revokes_persisted_session(auth):
 
 
 def test_expired_session_rejected(auth):
-    auth.register("alice", PASSWORD)
+    auth.create_admin("alice", PASSWORD)
     session = auth.login("alice", PASSWORD)
     with auth.store.transaction() as conn:
         conn.execute("UPDATE sessions SET expires_at = ?", (int(time.time()) - 1,))
@@ -63,45 +65,26 @@ def test_expired_session_rejected(auth):
     assert auth.authenticate(None) is None
 
 
-def test_username_uniqueness_case_insensitive_and_no_first_user_admin(auth):
-    assert auth.register("Alice", PASSWORD)["role"] == "user"
+def test_username_uniqueness_case_insensitive(auth):
+    assert auth.create_admin("Alice", PASSWORD)["role"] == "admin"
     with pytest.raises(UsernameTaken):
-        auth.register("ALICE", PASSWORD)
-    assert len(auth.list_users()) == 1
+        auth.create_admin("ALICE", PASSWORD)
+    with auth.store.reader() as conn:
+        assert conn.execute("SELECT COUNT(*) AS count FROM users").one()["count"] == 1
 
 
 def test_password_spaces_are_preserved(auth):
-    auth.register("alice", " " + PASSWORD + " ")
+    auth.create_admin("alice", " " + PASSWORD + " ")
     with pytest.raises(InvalidCredentials):
         auth.login("alice", PASSWORD)
     assert auth.login("alice", " " + PASSWORD + " ")["user"]["username"] == "alice"
 
 
 def test_incorrect_and_unknown_credentials(auth):
-    auth.register("alice", PASSWORD)
+    auth.create_admin("alice", PASSWORD)
     for username, password in [("alice", "wrong-password"), ("nobody", PASSWORD)]:
         with pytest.raises(InvalidCredentials, match="Invalid username or password"):
             auth.login(username, password)
-
-
-def test_admin_provisioning_and_promotion_revoke_previous_session(auth):
-    admin = auth.create_admin("admin", PASSWORD)
-    assert admin["role"] == "admin"
-    alice = auth.register("alice", PASSWORD)
-    session = auth.login("alice", PASSWORD)
-    promoted = auth.promote("alice")
-    assert promoted == {**alice, "role": "admin"}
-    assert auth.authenticate(session["token"]) is None
-    assert auth.login("alice", PASSWORD)["user"]["role"] == "admin"
-    assert all(set(user) == {"id", "username", "role"} for user in auth.list_users())
-
-
-def test_role_is_read_from_database_for_every_session_check(auth):
-    admin = auth.create_admin("admin", PASSWORD)
-    session = auth.login("admin", PASSWORD)
-    with auth.store.transaction() as conn:
-        conn.execute("UPDATE users SET role = 'user' WHERE id = ?", (admin["id"],))
-    assert auth.authenticate(session["token"])["user"]["role"] == "user"
 
 
 def test_rate_limit_survives_service_restart(auth):
@@ -119,10 +102,11 @@ def test_rate_limit_survives_service_restart(auth):
     "username,password",
     [("ab", PASSWORD), ("a/b", PASSWORD), ("alice", "tiny"), ("alice", "a" * 21)],
 )
-def test_registration_rejects_invalid_input(auth, username, password):
+def test_create_admin_rejects_invalid_input(auth, username, password):
     with pytest.raises(AuthError):
-        auth.register(username, password)
-    assert auth.list_users() == []
+        auth.create_admin(username, password)
+    with auth.store.reader() as conn:
+        assert conn.execute("SELECT id FROM users").fetchone() is None
 
 
 def test_existing_sqlite_runs_survive_new_schema_initialization(tmp_path):
@@ -136,5 +120,53 @@ def test_existing_sqlite_runs_survive_new_schema_initialization(tmp_path):
     store.initialize()
     with store.reader() as conn:
         assert conn.execute("SELECT id FROM runs").fetchone()["id"] == "legacy"
-    assert AuthService(store).register("alice", PASSWORD)["role"] == "user"
+    assert AuthService(store).create_admin("alice", PASSWORD)["role"] == "admin"
     store.close()
+
+
+def test_upgrading_role_database_grants_lab_access_only_to_existing_admins(tmp_path):
+    path = tmp_path / "before-lab.sqlite3"
+    usernames = ("former-bidder", "former-host", "researcher")
+    tokens = {name: secrets.token_urlsafe(32) for name in usernames}
+    password_hash = PASSWORDS.hash(PASSWORD)
+    with sqlite3.connect(path) as legacy:
+        legacy.executescript("""
+            CREATE TABLE users (
+                id TEXT PRIMARY KEY, username TEXT UNIQUE, password_hash TEXT NOT NULL,
+                role TEXT NOT NULL CHECK(role IN ('admin', 'user')), created_at TEXT NOT NULL
+            );
+            CREATE TABLE sessions (
+                token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
+                csrf_token TEXT NOT NULL, expires_at INTEGER NOT NULL
+            );
+            CREATE TABLE auctioneer_accounts (user_id TEXT PRIMARY KEY REFERENCES users(id));
+        """)
+        for name in usernames:
+            role = "admin" if name == "researcher" else "user"
+            legacy.execute("INSERT INTO users VALUES (?, ?, ?, ?, '2026-10-01')",
+                           (name, name, password_hash, role))
+            legacy.execute("INSERT INTO sessions VALUES (?, ?, 'csrf', ?)",
+                           (token_hash(tokens[name]), name, int(time.time()) + 600))
+        legacy.execute("INSERT INTO auctioneer_accounts VALUES ('former-host')")
+
+    store = Store(path)
+    try:
+        store.initialize()
+        auth = AuthService(store)
+        for name in usernames[:2]:
+            assert auth.authenticate(tokens[name]) is None
+            with pytest.raises(InvalidCredentials):
+                auth.login(name, PASSWORD)
+            with pytest.raises(UsernameTaken):
+                auth.create_admin(name, PASSWORD)
+        user = auth.authenticate(tokens["researcher"])["user"]
+        assert user == {"id": "researcher", "username": "researcher", "role": "admin"}
+        assert auth.login("researcher", PASSWORD)["user"] == user
+
+        with store.reader() as conn:
+            assert conn.execute("SELECT COUNT(*) AS count FROM users").one()["count"] == 3
+            assert conn.execute("SELECT user_id FROM auctioneer_accounts").one()["user_id"] == (
+                "former-host"
+            )
+    finally:
+        store.close()

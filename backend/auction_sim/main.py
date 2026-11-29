@@ -1,4 +1,4 @@
-"""Authenticated transport; output is projected for the current account."""
+"""Authenticated HTTP and WebSocket transport for the Experiment Lab."""
 
 import asyncio
 import os
@@ -22,27 +22,24 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
+from . import lab
 from .auth import (
     AuthError,
     AuthService,
     InvalidCredentials,
-    PortalMismatch,
     RateLimited,
-    UsernameTaken,
-    normalize_username,
 )
+from .comparison import TrialRequest, run_trial
 from .models import (
+    STRATEGIES,
     AuthResponse,
-    BidderAction,
     Credentials,
     EventsResponse,
-    HostedRunConfig,
-    LoginCredentials,
-    RegistrationCredentials,
+    ExecutionOptions,
     RunConfig,
     RunsResponse,
     RunView,
-    UsersResponse,
+    StrategyUpload,
 )
 from .receiver import Receiver
 from .storage import Store
@@ -85,7 +82,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         yield
         await run_in_threadpool(store.close)
 
-    app = FastAPI(title="HAN2601 Auction Simulator", version="0.2.0", lifespan=lifespan)
+    app = FastAPI(title="HAN2601 Experiment Lab", version="0.2.0", lifespan=lifespan)
     app.state.receiver = receiver
     app.state.auth = auth
 
@@ -110,15 +107,15 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     async def invalid_operation(request: Request, exc: ValueError):
         return JSONResponse(status_code=422, content={"detail": str(exc)})
 
+    @app.exception_handler(lab.TurnConflict)
+    async def changed_turn(request: Request, exc: lab.TurnConflict):
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
+
     @app.exception_handler(AuthError)
     async def auth_error(request: Request, exc: AuthError):
         status, headers = 422, {}
         if isinstance(exc, InvalidCredentials):
             status = 401
-        elif isinstance(exc, PortalMismatch):
-            status = 403
-        elif isinstance(exc, UsernameTaken):
-            status = 409
         elif isinstance(exc, RateLimited):
             status = 429
             headers["Retry-After"] = str(exc.retry_after)
@@ -149,28 +146,22 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(403, "Invalid CSRF token; reload and try again")
         return identity["user"]
 
-    def administrator(viewer: dict = Depends(user)) -> dict:
-        if viewer["role"] != "admin":
-            raise HTTPException(403, "Administrator access required")
-        return viewer
-
-    def admin_mutation(viewer: dict = Depends(mutation)) -> dict:
-        if viewer["role"] != "admin":
-            raise HTTPException(403, "Administrator access required")
-        return viewer
-
     def login_request(request: Request):
         # JSON plus a strict Origin allowlist prevents cross-site form/login CSRF.
         check_origin(request.headers.get("origin"))
         if request.headers.get("content-type", "").split(";")[0].strip() != "application/json":
             raise HTTPException(415, "Use application/json")
 
-    def start_session(request: Request, response: Response, credentials: Credentials) -> dict:
+    @app.get("/api/health")
+    def health():
+        return {"status": "ok"}
+
+    @app.post("/api/auth/login", response_model=AuthResponse, dependencies=[Depends(login_request)])
+    def login(credentials: Credentials, request: Request, response: Response) -> dict:
         result = auth.login(
             credentials.username,
             credentials.password,
             remote_key=request.client.host if request.client else "unknown",
-            expected_role=credentials.portal if isinstance(credentials, LoginCredentials) else None,
         )
         previous = request.cookies.get(COOKIE_NAME)
         if previous:
@@ -186,28 +177,6 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         )
         return {"user": result["user"], "csrf_token": result["csrf_token"]}
 
-    @app.get("/api/health")
-    def health():
-        return {"status": "ok"}
-
-    @app.post(
-        "/api/auth/register",
-        status_code=201,
-        response_model=AuthResponse,
-        dependencies=[Depends(login_request)],
-    )
-    def register(credentials: RegistrationCredentials, request: Request, response: Response):
-        auth.register(
-            credentials.username,
-            credentials.password,
-            remote_key=request.client.host if request.client else "unknown",
-        )
-        return start_session(request, response, credentials)
-
-    @app.post("/api/auth/login", response_model=AuthResponse, dependencies=[Depends(login_request)])
-    def login(credentials: LoginCredentials, request: Request, response: Response):
-        return start_session(request, response, credentials)
-
     @app.get("/api/auth/me", response_model=AuthResponse)
     def me(identity: dict = Depends(session)):
         return {"user": identity["user"], "csrf_token": identity["csrf_token"]}
@@ -218,65 +187,58 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         response.delete_cookie(COOKIE_NAME, httponly=True, secure=secure_cookie, samesite="strict")
         return {"ok": True}
 
-    @app.get("/api/admin/users", response_model=UsersResponse)
-    def users(viewer: dict = Depends(administrator)):
-        return {"users": auth.list_users()}
-
     @app.get("/api/runs", response_model=RunsResponse, response_model_exclude_unset=True)
     def runs(viewer: dict = Depends(user)):
         return {"runs": receiver.list_runs(viewer)}
+
+    @app.get("/api/lab/catalog")
+    def strategy_catalog(viewer: dict = Depends(user)):
+        return {"mechanisms": STRATEGIES, "default_model": lab.DEFAULT_MODEL}
+
+    @app.post("/api/lab/comparison/trials")
+    def comparison_trial(form: TrialRequest, viewer: dict = Depends(mutation)):
+        return run_trial(receiver, form, viewer)
+
+    @app.get("/api/lab/strategies")
+    def list_strategies(viewer: dict = Depends(user)):
+        return {"strategies": lab.strategies(store, viewer["id"])}
+
+    @app.post("/api/lab/strategies", status_code=201)
+    def upload_strategy(form: StrategyUpload, viewer: dict = Depends(mutation)):
+        return lab.upload(store, viewer["id"], form)
 
     @app.post(
         "/api/runs", status_code=201,
         response_model=RunView, response_model_exclude_unset=True,
     )
-    def create_run(config: RunConfig, viewer: dict = Depends(admin_mutation)):
-        known = {account["id"] for account in auth.list_users()}
-        if any(
-            b.owner_user_id is not None and b.owner_user_id not in known for b in config.bidders
-        ):
-            raise HTTPException(422, "Assigned bidder account does not exist")
+    def create_run(config: RunConfig, viewer: dict = Depends(mutation)):
         return receiver.create(config, viewer)
-
-    @app.post(
-        "/api/host/runs", status_code=201,
-        response_model=RunView, response_model_exclude_unset=True,
-    )
-    def create_hosted_run(form: HostedRunConfig, viewer: dict = Depends(mutation)):
-        if viewer["role"] != "auctioneer":
-            raise HTTPException(403, "Auctioneer access required")
-        accounts = auth.find_bidder_accounts(list(form.bidder_usernames.values()))
-        bidders = []
-        for bidder in form.config.bidders:
-            username = normalize_username(form.bidder_usernames[bidder.id])
-            bidders.append(bidder.model_copy(update={"owner_user_id": accounts[username]["id"]}))
-        config = form.config.model_copy(update={"bidders": bidders})
-        return receiver.create(config, viewer, hosted=True)
 
     @app.get("/api/runs/{run_id}", response_model=RunView, response_model_exclude_unset=True)
     def get_run(run_id: str, viewer: dict = Depends(user)):
         return receiver.get(run_id, viewer)
 
+    @app.get("/api/runs/{run_id}/agent-attempts")
+    def agent_attempts(run_id: str, viewer: dict = Depends(user)):
+        return lab.attempt_summary(store, run_id, viewer)
+
     @app.post(
         "/api/runs/{run_id}/advance",
         response_model=RunView, response_model_exclude_unset=True,
     )
-    def advance(run_id: str, viewer: dict = Depends(mutation)):
-        return receiver.advance(run_id, viewer)
-
-    @app.post(
-        "/api/runs/{run_id}/actions",
-        response_model=RunView, response_model_exclude_unset=True,
-    )
-    def submit_action(run_id: str, action: BidderAction, viewer: dict = Depends(mutation)):
-        return receiver.bidder_action(run_id, action, viewer)
+    def advance(
+        run_id: str, options: ExecutionOptions | None = None, viewer: dict = Depends(mutation)
+    ):
+        return receiver.advance(run_id, viewer, options)
 
     @app.post(
         "/api/runs/{run_id}/execute",
         response_model=RunView, response_model_exclude_unset=True,
     )
-    def execute(run_id: str, viewer: dict = Depends(admin_mutation)):
-        return receiver.execute(run_id, viewer)
+    def execute(
+        run_id: str, options: ExecutionOptions | None = None, viewer: dict = Depends(mutation)
+    ):
+        return receiver.execute(run_id, viewer, options)
 
     @app.get("/api/runs/{run_id}/events", response_model=EventsResponse)
     def events(
@@ -354,8 +316,6 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         app.mount("/assets", StaticFiles(directory=frontend_dir / "assets"), name="assets")
 
     @app.get("/", include_in_schema=False)
-    @app.get("/auctioneer", include_in_schema=False)
-    @app.get("/bidder", include_in_schema=False)
     @app.get("/admin", include_in_schema=False)
     def home():
         index = frontend_dir / "index.html"

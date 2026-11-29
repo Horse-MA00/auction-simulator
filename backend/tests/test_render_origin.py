@@ -20,9 +20,8 @@ def test_render_origin_works_with_missing_empty_or_stale_configuration(
         monkeypatch.setenv("AUCTION_ALLOWED_ORIGINS", configured)
     app = create_app(tmp_path / "render.sqlite3")
     with TestClient(app) as client:
-        credentials = {"username": "participant", "password": "short"}
-        registered = client.post("/api/auth/register", json=credentials, headers={"Origin": ORIGIN})
-        assert registered.status_code == 201, registered.text
+        credentials = {"username": "researcher", "password": "short"}
+        app.state.auth.create_admin(**credentials)
         logged_in = client.post("/api/auth/login", json=credentials, headers={"Origin": ORIGIN})
         assert logged_in.status_code == 200
         # Runtime origin detection does not bypass CSRF protection.

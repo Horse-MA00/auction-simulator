@@ -7,22 +7,12 @@ const day = new Intl.DateTimeFormat('en', { day: '2-digit', month: 'short', year
 interface DirectoryProps {
   history: RunSummary[];
   loaded: boolean;
-  isAdmin: boolean;
-  isHost?: boolean;
   busy: boolean;
   onSelect: (id: string) => void;
   labels: Record<RunStatus, string>;
 }
 
-export default function RunDirectory({
-  history,
-  loaded,
-  isAdmin,
-  isHost = false,
-  busy,
-  onSelect,
-  labels,
-}: DirectoryProps) {
+export default function RunDirectory({ history, loaded, busy, onSelect, labels }: DirectoryProps) {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<RunStatus | ''>('');
   const term = query.trim().toLowerCase();
@@ -45,13 +35,13 @@ export default function RunDirectory({
           <strong>{loaded ? settled : '—'}</strong>
         </div>
         <div className="count-stat">
-          <span>{isHost ? 'Hosted auctions' : isAdmin ? 'Listed runs' : 'Assigned runs'}</span>
+          <span>Listed runs</span>
           <strong>{loaded ? history.length : '—'}</strong>
         </div>
       </div>
       <section className="directory-list" aria-labelledby="directory-title">
         <div className="directory-heading">
-          <h2 id="directory-title">{isAdmin ? 'Saved auctions' : 'Your auctions'}</h2>
+          <h2 id="directory-title">Saved auctions</h2>
         </div>
         {history.length > 0 && (
           <div className="directory-filters">
@@ -83,14 +73,8 @@ export default function RunDirectory({
           </p>
         ) : history.length === 0 ? (
           <div className="directory-empty">
-            <h3>{isAdmin || isHost ? 'No auctions yet' : 'No assigned auctions yet'}</h3>
-            <p>
-              {isHost
-                ? 'Host an auction and assign its seats to registered bidders.'
-                : isAdmin
-                  ? 'Create an auction to configure your item and bidders.'
-                  : 'An auctioneer can assign a seat to your account.'}
-            </p>
+            <h3>No auctions yet</h3>
+            <p>Create an experiment to configure your auction and bidder strategies.</p>
           </div>
         ) : records.length === 0 ? (
           <div className="directory-empty">
@@ -117,9 +101,6 @@ export default function RunDirectory({
                   <span className="ticket-info">
                     <strong>{item.item_name}</strong>
                     <span className="ticket-meta">
-                      {!isAdmin &&
-                        !isHost &&
-                        (item.kind === 'hosted' ? 'Manual · ' : 'Experiment · ')}
                       {mechanismInfo[item.mechanism]?.short ?? 'Sealed-bid'} ·{' '}
                       <time dateTime={item.created_at}>
                         {day.format(new Date(item.created_at))}

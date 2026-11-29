@@ -59,10 +59,11 @@ def reduce_event(state: dict | None, event: dict) -> dict:
     return state
 
 
-def public_view(state: dict) -> dict:
+def public_view(state: dict, *, reveal_sealed_bids: bool = False) -> dict:
     view = deepcopy(state)
     view.pop("dynamic", None)
-    if view["status"] != "settled" and state.get("mechanism") not in DYNAMIC_MECHANISMS:
+    is_sealed = state.get("mechanism") not in DYNAMIC_MECHANISMS
+    if is_sealed and view["status"] != "settled" and not reveal_sealed_bids:
         view["bids"] = None
         if "package_bids" in view:
             view["package_bids"] = None

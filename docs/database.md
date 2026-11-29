@@ -4,7 +4,7 @@ The SQLAlchemy storage layer supports SQLite for local development and PostgreSQ
 
 ## Choosing a database
 
-SQLite is the default and needs no separate server. PostgreSQL is the recommended deployment database when several users and concurrent experiments share one application. Accounts, roles, sessions, messages and ordered run events fit a relational model; PostgreSQL provides transactions, constraints, row locking and multi-version concurrency control. These capabilities are described in the [official PostgreSQL overview](https://www.postgresql.org/about/).
+SQLite is the default and needs no separate server. PostgreSQL is the recommended deployment database when several researchers run concurrent experiments. Accounts, sessions, versioned strategies, agent decisions and ordered run events fit a relational model. PostgreSQL provides transactions, constraints, row locking and multi-version concurrency control. These capabilities are described in the [official PostgreSQL overview](https://www.postgresql.org/about/).
 
 The environment settings are resolved in this order:
 
@@ -15,9 +15,9 @@ The app and administrator CLI must use the same setting. Special characters insi
 
 ## Existing SQLite installations
 
-Keep the existing SQLite file and start the updated backend with its original `AUCTION_DB_PATH`. Startup creates the new authentication tables alongside the existing run, event and message tables. It does not delete or rewrite legacy experiments.
+Keep the existing SQLite file and start the updated backend with its original `AUCTION_DB_PATH`. Startup creates any missing tables alongside the existing accounts, runs and events.
 
-Legacy runs have no bidder account assignments, so only administrators can access them. Create an administrator with:
+When upgrading from the three-portal version, existing administrators retain their usernames, passwords and valid sessions. Accounts created for manual bidding or hosting remain in the database and cannot sign in to the lab. Historical hosted runs remain in storage and are excluded from lab queries. To give a researcher access, provision a laboratory account with an available username:
 
 ```bash
 uv run python -m backend.auction_sim.admin create admin

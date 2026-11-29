@@ -8,7 +8,6 @@ from uuid import uuid4
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
-from sqlalchemy.exc import IntegrityError
 
 from .storage import Store, timestamp
 
@@ -17,14 +16,6 @@ PASSWORDS = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=4)
 USERNAME = re.compile(r"^[a-z0-9_-]{3,32}$")
 # A real hash also makes nonexistent-user password checks run through Argon2.
 DUMMY_HASH = PASSWORDS.hash(secrets.token_urlsafe(32))
-AUCTIONEER_GRANT = (
-    "EXISTS (SELECT 1 FROM auctioneer_accounts WHERE auctioneer_accounts.user_id = users.id)"
-)
-PUBLIC_USER_COLUMNS = (
-    "users.id, users.username, "
-    f"CASE WHEN users.role = 'user' AND {AUCTIONEER_GRANT} "
-    "THEN 'auctioneer' ELSE users.role END AS role"
-)
 
 
 class AuthError(ValueError):
@@ -37,12 +28,6 @@ class InvalidCredentials(AuthError):
 
 class UsernameTaken(AuthError):
     pass
-
-
-class PortalMismatch(AuthError):
-    def __init__(self, role: str):
-        portal = {"user": "bidder", "auctioneer": "auctioneer", "admin": "administrator"}[role]
-        super().__init__(f"Sign in through the {portal} entrance for this account.")
 
 
 class RateLimited(AuthError):
@@ -93,75 +78,21 @@ class AuthService:
         if row["attempts"] > limit:
             raise RateLimited(max(1, expires - now))
 
-    def _create_user(self, username: str, password: str, role: str) -> dict:
+    def create_admin(self, username: str, password: str) -> dict:
+        """Provision a laboratory account using the local operator CLI."""
         username = normalize_username(username)
         validate_password(password)
-        user = {"id": str(uuid4()), "username": username, "role": role}
+        user_id = str(uuid4())
         encoded = PASSWORDS.hash(password)
-        base_role = "admin" if role == "admin" else "user"
-        try:
-            with self.store.transaction() as conn:
-                conn.execute(
-                    "INSERT INTO users(id, username, password_hash, role, created_at) "
-                    "VALUES (?, ?, ?, ?, ?)",
-                    (user["id"], username, encoded, base_role, timestamp()),
-                )
-                if role == "auctioneer":
-                    conn.execute(
-                        "INSERT INTO auctioneer_accounts(user_id) VALUES (?)", (user["id"],)
-                    )
-        except IntegrityError as exc:
-            raise UsernameTaken("Username is already in use") from exc
-        return user
-
-    def register(self, username: str, password: str, *, remote_key: str = "local") -> dict:
-        self._limit("register-source", remote_key, limit=5, window=600)
-        # Public registration cannot choose a role, including for the first user.
-        return self._create_user(username, password, "user")
-
-    def create_admin(self, username: str, password: str) -> dict:
-        """Local operator command only; never expose this through registration."""
-        return self._create_user(username, password, "admin")
-
-    def create_auctioneer(self, username: str, password: str) -> dict:
-        """Provision a host account through the local operator CLI."""
-        return self._create_user(username, password, "auctioneer")
-
-    def promote(self, username: str) -> dict:
-        """Local operator command; invalidate old sessions when the role changes."""
-        username = normalize_username(username)
         with self.store.transaction() as conn:
-            lock = " FOR UPDATE" if conn.dialect == "postgresql" else ""
-            row = conn.execute(
-                "SELECT * FROM users WHERE username = ?" + lock, (username,)
-            ).fetchone()
-            if row is None:
-                raise AuthError("User does not exist")
-            conn.execute("UPDATE users SET role = 'admin' WHERE id = ?", (row["id"],))
-            conn.execute("DELETE FROM auctioneer_accounts WHERE user_id = ?", (row["id"],))
-            conn.execute("DELETE FROM sessions WHERE user_id = ?", (row["id"],))
-            return {"id": row["id"], "username": username, "role": "admin"}
-
-    def promote_auctioneer(self, username: str) -> dict:
-        """Grant auctioneer authority to an existing ordinary account."""
-        username = normalize_username(username)
-        with self.store.transaction() as conn:
-            lock = " FOR UPDATE" if conn.dialect == "postgresql" else ""
-            row = conn.execute(
-                "SELECT id, role FROM users WHERE username = ?" + lock, (username,)
-            ).fetchone()
-            if row is None:
-                raise AuthError("User does not exist")
-            if row["role"] == "admin":
-                raise AuthError("An administrator already has administrator access")
             inserted = conn.execute(
-                "INSERT INTO auctioneer_accounts(user_id) VALUES (?) "
-                "ON CONFLICT(user_id) DO NOTHING",
-                (row["id"],),
+                "INSERT INTO users(id, username, password_hash, role, created_at) "
+                "VALUES (?, ?, ?, 'admin', ?) ON CONFLICT(username) DO NOTHING",
+                (user_id, username, encoded, timestamp()),
             )
-            if inserted.rowcount:
-                conn.execute("DELETE FROM sessions WHERE user_id = ?", (row["id"],))
-            return {"id": row["id"], "username": username, "role": "auctioneer"}
+            if not inserted.rowcount:
+                raise UsernameTaken("Username is already in use")
+        return {"id": user_id, "username": username, "role": "admin"}
 
     def login(
         self,
@@ -169,7 +100,6 @@ class AuthService:
         password: str,
         *,
         remote_key: str = "local",
-        expected_role: str | None = None,
     ) -> dict:
         self._limit("login-source", remote_key, limit=30, window=300)
         username = normalize_username(username)
@@ -178,7 +108,10 @@ class AuthService:
         if not 1 <= len(password) <= 128:
             raise InvalidCredentials("Invalid username or password")
         with self.store.reader() as conn:
-            row = conn.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+            row = conn.execute(
+                "SELECT id, password_hash FROM users WHERE username = ? AND role = 'admin'",
+                (username,),
+            ).fetchone()
         try:
             PASSWORDS.verify(row["password_hash"] if row else DUMMY_HASH, password)
         except (VerifyMismatchError, VerificationError, InvalidHashError):
@@ -193,19 +126,14 @@ class AuthService:
         with self.store.transaction() as conn:
             lock = " FOR UPDATE" if conn.dialect == "postgresql" else ""
             current = conn.execute(
-                "SELECT password_hash FROM users WHERE id = ?" + lock,
+                "SELECT id, username, role, password_hash FROM users WHERE id = ? "
+                "AND role = 'admin'" + lock,
                 (row["id"],),
             ).fetchone()
-            # Serialize session issuance with role changes and avoid using a stale password.
+            # Recheck access and credentials under the lock before issuing a session.
             if current is None or current["password_hash"] != row["password_hash"]:
                 raise InvalidCredentials("Invalid username or password")
-            user = public_user(
-                conn.execute(
-                    f"SELECT {PUBLIC_USER_COLUMNS} FROM users WHERE users.id = ?", (row["id"],)
-                ).one()
-            )
-            if expected_role is not None and user["role"] != expected_role:
-                raise PortalMismatch(user["role"])
+            user = public_user(current)
             token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
             conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
             if rehash:
@@ -224,9 +152,10 @@ class AuthService:
             return None
         with self.store.reader() as conn:
             row = conn.execute(
-                f"SELECT {PUBLIC_USER_COLUMNS}, sessions.csrf_token, "
+                "SELECT users.id, users.username, users.role, sessions.csrf_token, "
                 "sessions.expires_at FROM sessions JOIN users ON users.id = sessions.user_id "
-                "WHERE sessions.token_hash = ? AND sessions.expires_at > ?",
+                "WHERE sessions.token_hash = ? AND sessions.expires_at > ? "
+                "AND users.role = 'admin'",
                 (token_hash(token), int(time.time())),
             ).fetchone()
         if row is None:
@@ -241,25 +170,3 @@ class AuthService:
         if token:
             with self.store.transaction() as conn:
                 conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash(token),))
-
-    def list_users(self) -> list[dict]:
-        with self.store.reader() as conn:
-            rows = conn.execute(f"SELECT {PUBLIC_USER_COLUMNS} FROM users ORDER BY username")
-            return [public_user(row) for row in rows]
-
-    def find_bidder_accounts(self, usernames: list[str]) -> dict[str, dict]:
-        """Resolve explicitly named ordinary bidders without listing other accounts."""
-        names = tuple(dict.fromkeys(normalize_username(name) for name in usernames))
-        if not names:
-            return {}
-        placeholders = ", ".join("?" for _ in names)
-        with self.store.reader() as conn:
-            rows = conn.execute(
-                f"SELECT id, username, role FROM users WHERE username IN ({placeholders}) "
-                f"AND users.role = 'user' AND NOT {AUCTIONEER_GRANT}",
-                names,
-            )
-            accounts = {row["username"]: public_user(row) for row in rows}
-        if len(accounts) != len(names):
-            raise AuthError("Every bidder username must identify a registered bidder account")
-        return accounts

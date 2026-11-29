@@ -1,0 +1,183 @@
+"""Owner-scoped uploads, durable external turns and retries via the experiment API."""
+
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+from threading import Event
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.auction_sim.main import create_app
+
+PROGRAM = """class Strategy:
+    def act(self, observation):
+        return {"type": "bid", "payload": {"amount": observation["valuation"] - 10}}
+"""
+
+
+@pytest.fixture
+def lab_clients(tmp_path):
+    app = create_app(tmp_path / "lab.sqlite3")
+    with ExitStack() as stack:
+        clients = {}
+        for name in ("owner", "peer"):
+            client = stack.enter_context(TestClient(app))
+            password = "only-for-local-test"
+            app.state.auth.create_admin(name, password)
+            auth = client.post("/api/auth/login", json={"username": name, "password": password})
+            client.headers["X-CSRF-Token"] = auth.json()["csrf_token"]
+            clients[name] = client
+        clients["anonymous"] = stack.enter_context(TestClient(app))
+        yield clients
+
+
+def upload(client, kind, source):
+    response = client.post("/api/lab/strategies", json={"name": "Focal", "kind": kind,
+                                                        "source": source})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def config(agent_id, **options):
+    return {"bidders": [{"id": "a", "name": "A", "valuation": 100, "budget": 100,
+                         "agent_id": agent_id},
+                        {"id": "b", "name": "B", "valuation": 60, "budget": 80}],
+            "item_name": "Trial", **options}
+
+
+def test_uploaded_python_is_private_and_run_pins_original_version(lab_clients):
+    owner, peer, anonymous = (lab_clients[n] for n in ("owner", "peer", "anonymous"))
+    v1 = upload(owner, "python", PROGRAM)
+    assert upload(owner, "python", PROGRAM) == v1
+    assert upload(owner, "python", PROGRAM.replace("10}", "20}"))["version"] == 2
+    assert "source" not in owner.get("/api/lab/strategies").text
+    assert peer.get("/api/lab/strategies").json() == {"strategies": []}
+    assert anonymous.get("/api/lab/strategies").status_code == 401
+    assert peer.post("/api/runs", json=config(v1["id"])).status_code == 422
+    run = owner.post("/api/runs", json=config(v1["id"]))
+    assert run.status_code == 201, run.text
+    path = f"/api/runs/{run.json()['id']}"
+    assert peer.get(path).status_code == 404
+    assert peer.get(path + "/agent-attempts").status_code == 404
+    assert anonymous.get(path + "/agent-attempts").status_code == 401
+    settled = owner.post(path + "/execute")
+    assert settled.status_code == 200, settled.text
+    assert settled.json()["results"]["revenue"] == 90
+    assert settled.json()["bidders"][0]["agent_sha256"] == v1["sha256"]
+    assert owner.get(path + "/replay").json() == settled.json()
+    audit = owner.get(path + "/export").json()
+    assert [r["status"] for r in audit["agent_attempts"]] == ["accepted"]
+    summary = owner.get(path + "/agent-attempts").json()
+    assert summary["total"] == 1 and summary["calls_used"] == 0
+    assert summary["model"] is None and summary["calls_remaining"] is None
+
+
+def test_markdown_claim_releases_lock_and_prevents_duplicate_calls(lab_clients, monkeypatch):
+    owner = lab_clients["owner"]
+    asset = upload(owner, "markdown", "Use your valuation.")
+    run = owner.post("/api/runs", json=config(asset["id"], max_llm_calls=1)).json()
+    path = f"/api/runs/{run['id']}"
+    opened = owner.post(path + "/advance").json()
+    entered, release = Event(), Event()
+    called = []
+    secret = "test-key-not-valid"
+    options = {"api_key": secret, "expected_event_count": opened["event_count"]}
+
+    def fake_adapter(kind, source, observation, *, api_key, model, usage):
+        called.append(kind)
+        assert api_key == secret and model == run["llm_model"]
+        entered.set()
+        assert release.wait(5)
+        usage.update(input_tokens=99, output_tokens=10)
+        return {"type": "bid", "payload": {"amount": 83}}
+
+    monkeypatch.setattr("backend.auction_sim.receiver.run_external", fake_adapter)
+    with ThreadPoolExecutor() as pool:
+        result = pool.submit(owner.post, path + "/advance", json=options)
+        try:
+            assert entered.wait(5)
+            pending = owner.get(path + "/agent-attempts").json()
+            assert pending["attempts"][0]["status"] == "running"
+            assert pending["calls_used"] == 1 and pending["calls_remaining"] == 0
+            # A second writer can acquire a DB transaction while the model is waiting.
+            assert owner.post(path + "/advance", json=options).status_code == 409
+        finally:
+            release.set()
+        assert result.result().status_code == 200
+    assert owner.post(path + "/advance", json=options).status_code == 409
+    assert owner.post(path + "/execute").json()["results"]["revenue"] == 83
+    assert owner.get(path + "/replay").json()["results"]["revenue"] == 83
+    audit = owner.get(path + "/export")
+    assert secret not in audit.text
+    assert audit.json()["agent_attempts"][0]["input_tokens"] == 99
+    assert called == ["markdown"]
+    history = owner.get(path + "/agent-attempts")
+    assert history.json()["attempts"][0]["status"] == "accepted"
+    assert secret not in history.text and "Use your valuation." not in history.text
+
+
+def test_invalid_external_decision_is_audited_and_same_bidder_can_retry(lab_clients, monkeypatch):
+    owner = lab_clients["owner"]
+    asset = upload(owner, "markdown", "Bid.")
+    run = owner.post("/api/runs", json=config(asset["id"], max_llm_calls=2)).json()
+    path = f"/api/runs/{run['id']}"
+    owner.post(path + "/advance")
+    assert owner.post(path + "/advance").status_code == 422
+    options = {"api_key": "unit-test-key"}
+    bids = iter([1000, 72])
+    monkeypatch.setattr("backend.auction_sim.receiver.run_external", lambda *a, **kw: {
+        "type": "bid", "payload": {"amount": next(bids)}
+    })
+    assert owner.post(path + "/advance", json=options).status_code == 422
+    assert owner.get(path).json()["next_actor"] == "a"
+    assert owner.post(path + "/execute", json=options).status_code == 200
+    attempts = owner.get(path + "/export").json()["agent_attempts"]
+    assert [r["status"] for r in attempts] == ["invalid", "accepted"]
+
+
+def test_refusals_visible_before_settlement_and_history_is_bounded(lab_clients, monkeypatch):
+    owner = lab_clients["owner"]
+    asset = upload(owner, "markdown", "Private agent instructions.")
+    run = owner.post("/api/runs", json=config(asset["id"], max_llm_calls=21)).json()
+    path = f"/api/runs/{run['id']}"
+    owner.post(path + "/advance")
+
+    def provider(*args, **kwargs):
+        return {"status": "completed", "output": [{"type": "message", "content": [
+            {"type": "refusal", "refusal": "Private model text."}]}],
+            "usage": {"input_tokens": 90, "output_tokens": 0}}
+
+    monkeypatch.setattr("backend.auction_sim.external_agents._openai_response", provider)
+    for _ in range(21):
+        assert owner.post(path + "/advance", json={"api_key": "test-key"}).status_code == 422
+    assert owner.get(path).json()["status"] == "collecting"
+    result = owner.get(path + "/agent-attempts")
+    assert result.status_code == 200
+    history = result.json()
+    assert history["model"] == run["llm_model"]
+    assert (history["total"], history["calls_used"], history["max_calls"]) == (21, 21, 21)
+    assert history["calls_remaining"] == 0 and len(history["attempts"]) == 20
+    assert {row["status"] for row in history["attempts"]} == {"refused"}
+    assert {row["input_tokens"] for row in history["attempts"]} == {90}
+    for private in ("Private model text.", "Private agent instructions.", "test-key"):
+        assert private not in result.text
+
+
+def test_failed_provider_call_counts_toward_pinned_budget(lab_clients, monkeypatch):
+    owner = lab_clients["owner"]
+    asset = upload(owner, "markdown", "Bid.")
+    run = owner.post("/api/runs", json=config(asset["id"], max_llm_calls=1)).json()
+    path = f"/api/runs/{run['id']}"
+    owner.post(path + "/advance")
+    calls = []
+
+    def offline(*args, **kwargs):
+        calls.append(True)
+        raise ValueError("OpenAI connection failed or timed out")
+
+    monkeypatch.setattr("backend.auction_sim.receiver.run_external", offline)
+    for expected in ("timed out", "call limit"):
+        response = owner.post(path + "/advance", json={"api_key": "unit-test-key"})
+        assert response.status_code == 422 and expected in response.text
+    assert len(calls) == 1
+    assert owner.get(path).json()["next_actor"] == "a"

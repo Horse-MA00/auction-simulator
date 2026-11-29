@@ -46,12 +46,11 @@ def postgres_url():
         engine.dispose()
 
 
-def authenticate(client, username, *, register=False):
-    endpoint = "register" if register else "login"
+def authenticate(client, username):
     response = client.post(
-        f"/api/auth/{endpoint}", json={"username": username, "password": PASSWORD}
+        "/api/auth/login", json={"username": username, "password": PASSWORD}
     )
-    assert response.status_code in (200, 201), response.text
+    assert response.status_code == 200, response.text
     client.headers["X-CSRF-Token"] = response.json()["csrf_token"]
     return response.json()["user"]
 
@@ -71,10 +70,11 @@ def config():
 def test_postgres_authentication_and_revocation_survive_restart(postgres_url):
     username = f"user-{uuid4().hex[:12]}"
     with TestClient(create_app(db_path=postgres_url)) as first:
-        user = authenticate(first, username, register=True)
+        first.app.state.auth.create_admin(username, PASSWORD)
+        user = authenticate(first, username)
         original_cookies = dict(first.cookies)
         csrf = first.headers["X-CSRF-Token"]
-        assert user["role"] == "user"
+        assert user["role"] == "admin"
     with TestClient(create_app(db_path=postgres_url)) as second:
         second.cookies.update(original_cookies)
         second.headers["X-CSRF-Token"] = csrf
@@ -88,38 +88,21 @@ def test_postgres_authentication_and_revocation_survive_restart(postgres_url):
         assert authenticate(third, username) == user
 
 
-def test_postgres_ownership_projection_for_views_events_and_export(postgres_url):
+def test_postgres_lab_session_reads_complete_experiment_audit(postgres_url):
     app = create_app(db_path=postgres_url)
-    with TestClient(app) as admin, TestClient(app) as alice, TestClient(app) as bob:
+    with TestClient(app) as admin:
         app.state.auth.create_admin("postgres-admin", PASSWORD)
         authenticate(admin, "postgres-admin")
-        alice_user = authenticate(alice, "postgres-alice", register=True)
-        bob_user = authenticate(bob, "postgres-bob", register=True)
-        spec = config().model_dump()
-        spec["bidders"][0]["owner_user_id"] = alice_user["id"]
-        spec["bidders"][1]["owner_user_id"] = bob_user["id"]
-        response = admin.post("/api/runs", json=spec)
-        assert response.status_code == 201, response.text
-        run_id = response.json()["id"]
-        assert admin.post(f"/api/runs/{run_id}/execute").status_code == 200
-        view = alice.get(f"/api/runs/{run_id}").json()
-        assert view["bids"] == {"alpha": 80}
-        assert view["bidders"][1]["valuation"] is None
-        assert view["bidders"][1]["budget"] is None
-        assert view["results"]["winning_bid"] is None
-        assert view["results"]["revenue"] is None
-        assert len(view["results"]["outcomes"]) == 1
-        assert view["results"]["outcomes"][0]["bidder_id"] == "alpha"
-        events = alice.get(f"/api/runs/{run_id}/events").json()["events"]
-        export = alice.get(f"/api/runs/{run_id}/export").json()
-        assert export["run"] == view
-        assert export["events"] == events
-        for event in events:
-            if event["type"] == "bid_submitted" and event["actor"] != "alpha":
-                assert event["payload"]["redacted"] is True
-                assert "amount" not in event["payload"]
-        admin_view = admin.get(f"/api/runs/{run_id}").json()
-        assert admin_view["bids"] == {"alpha": 80, "bravo": 96, "charlie": 72}
+        created = admin.post("/api/runs", json=config().model_dump(exclude_none=True))
+        assert created.status_code == 201, created.text
+        path = f"/api/runs/{created.json()['id']}"
+        result = admin.post(f"{path}/execute").json()
+        assert result["bids"] == {"alpha": 80, "bravo": 96, "charlie": 72}
+        assert result["results"]["revenue"] == 96
+        assert result == admin.get(f"{path}/replay").json()
+        audit = admin.get(f"{path}/export").json()
+        assert audit["run"] == result
+        assert audit["events"] == admin.get(f"{path}/events").json()["events"]
 
 
 def test_postgres_concurrent_workers_serialize_each_transition_once(postgres_url):
@@ -169,3 +152,34 @@ def test_postgres_partial_v0_run_persists_and_replays_exactly(postgres_url):
         assert completed["results"]["revenue"] == 96
     finally:
         second_store.close()
+
+
+def test_postgres_concurrent_uploads_pin_one_python_version(postgres_url):
+    app = create_app(db_path=postgres_url)
+    with TestClient(app) as client:
+        app.state.auth.create_admin("lab-researcher", PASSWORD)
+        authenticate(client, "lab-researcher")
+        form = {
+            "kind": "python", "name": "valuation",
+            "source": ('class Strategy:\n    def act(self, observation):\n'
+                       '        return {"type":"bid","payload":{"amount":77}}'),
+        }
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            duplicates = list(pool.map(
+                lambda _: client.post("/api/lab/strategies", json=form), range(2),
+            ))
+        assert all(reply.status_code == 201 for reply in duplicates)
+        asset = duplicates[0].json()
+        assert duplicates[1].json() == asset
+        spec = config().model_dump(exclude_none=True)
+        spec["bidders"][0]["agent_id"] = asset["id"]
+        run = client.post("/api/runs", json=spec)
+        assert run.status_code == 201, run.text
+        path = f"/api/runs/{run.json()['id']}"
+        settled = client.post(f"{path}/execute")
+        assert settled.status_code == 200, settled.text
+        assert settled.json()["bids"]["alpha"] == 77
+        audit = client.get(f"{path}/export").json()
+        assert [(r["status"], r["agent_id"]) for r in audit["agent_attempts"]] == [
+            ("accepted", asset["id"])
+        ]

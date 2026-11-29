@@ -1,6 +1,6 @@
 # HAN2601 Auction Simulator
 
-根據 *A Generic Auction Simulator for Programmed and LLM-Based Agents* proposal 製作的模擬平台。以 scripted auctioneer、可替換策略的 scripted bidders 和中央 receiver，執行三種單件密封投標、英式、荷蘭式、日式及多物品 XOR 組合拍賣。平台提供註冊、登入、角色權限及 SQLite／PostgreSQL 儲存。
+Experiment Lab 用於比較程式化與 LLM 出價策略。實驗者設定估值、機制和策略，由程式主持拍賣，各 bidder 透過同一個 receiver 送出行動。平台支援三種密封投標、英式、荷蘭式、日式及 XOR 組合拍賣。
 
 ## 可以做甚麼
 
@@ -8,9 +8,7 @@
 - 逐步執行或自動播放，查看密封投標、公開加價、價格時鐘或組合分配。
 - 由 receiver 檢查訊息來源、session、round、次序及合法性。
 - 計算得標者、付款、賣方收入和 bidder surplus。
-- 拍賣者建立並主持真人拍賣，指定已註冊的出價者參加。
-- 出價者手動參與獲指派的拍賣，也可查看獲指派的策略實驗。
-- 管理員設定程式出價策略，逐步或自動執行實驗，並檢查完整結果。
+- 上傳 Python 策略或 Agent Markdown，以自己的 OpenAI key 執行 LLM bidder，並匯出策略比較結果。
 - 用 SQLite 或 PostgreSQL 保留帳戶、session 和 event log；重新啟動後可以繼續。
 - 透過 WebSocket 更新事件、逐事件重播，並匯出已完成實驗的 JSON。
 
@@ -18,13 +16,9 @@
 
 ## 帳戶與權限
 
-| 入口 | 帳戶角色 | 可以做甚麼 |
-| --- | --- | --- |
-| `/auctioneer` | 拍賣者 `auctioneer` | 建立自己主持的場次，每個 bidder 席位指派一個不同的已註冊出價者。依回合開標、推進價格、關標和結算。可查看公開事件及公開拍賣的成交價。 |
-| `/bidder` | 出價者 `user` | 查看有自己席位的場次，輪到自己時手動提交出價或其他合法動作。密封出價和個別付款只顯示自己的資料。獲指派的策略實驗可供查看。 |
-| `/admin` | 管理員 `admin` | 建立及執行程式策略實驗，檢查實驗中的所有出價、付款和重播，並匯出結果。 |
+首頁 `/` 是 Experiment Lab，原有的 `/admin` 書籤亦可使用。以 CLI 建立的實驗室管理員帳戶登入後，可查閱內建策略實驗，以及自己上傳的策略和使用這些策略的實驗。升級後，已建立的程式策略實驗可繼續執行，歷史真人場次保留在資料庫。
 
-公開註冊一律建立 `user`，即使它是第一個帳戶。Username 為 3–32 個英文字母、數字、`_` 或 `-`，儲存時轉成小寫；新設密碼為 5–20 字元，前後空白會保留。密碼使用 Argon2id 雜湊，登入使用有效期 12 小時的 HttpOnly、SameSite=Strict cookie；伺服器只儲存 session token 的雜湊。登出會撤銷 session。
+Username 為 3–32 個英文字母、數字、`_` 或 `-`，儲存時轉成小寫。新設密碼為 5–20 字元。密碼使用 Argon2id 雜湊，登入使用有效期 12 小時的 HttpOnly、SameSite=Strict cookie。登出會撤銷 session。
 
 ## 拍賣規則與策略
 
@@ -50,7 +44,7 @@
 
 估值為 1 時，取整後出價為 0；若底價也是 0，該出價仍有效。
 
-例如估值為 100、預算為 100，固定出價為 80；如果得標，效用為 `100 - 80 = 20`，即估值的 20%。這不是對所有拍賣機制或所有策略的獲利保證。其他 bidders 的私人資料不會出現在使用者的回應中；使用者可立即看到自己已提交的出價，管理員則可以檢查所有出價。
+例如估值為 100、預算為 100，固定出價為 80；如果得標，效用為 `100 - 80 = 20`，即估值的 20%。這不是對所有拍賣機制或所有策略的獲利保證。策略只能取得自己席位的私人資料和機制公開的資訊，實驗者則可檢查整場出價。
 
 | 新機制 | 分配與付款 |
 | --- | --- |
@@ -67,12 +61,11 @@
 
 需要 Python 3.11 或以上、[uv](https://docs.astral.sh/uv/getting-started/installation/)，以及 Node.js 22（22.12 或以上）和 npm。請在 repository 根目錄執行。
 
-先安裝依賴並建立實驗管理員與拍賣者。CLI 會提示輸入和確認密碼：
+先安裝依賴並建立實驗室管理員。CLI 會提示輸入和確認密碼：
 
 ```bash
 uv sync --frozen
 uv run python -m backend.auction_sim.admin create admin
-uv run python -m backend.auction_sim.admin create-auctioneer host
 ```
 
 然後啟動 backend：
@@ -89,18 +82,7 @@ npm ci
 npm run dev -- --host 127.0.0.1
 ```
 
-開啟首頁選擇入口，或直接進入[拍賣者入口](http://127.0.0.1:5173/auctioneer)、[出價者入口](http://127.0.0.1:5173/bidder)或[管理員入口](http://127.0.0.1:5173/admin)。Vite 會將 `/api` 和 WebSocket 請求轉到 port 8000。Backend 的互動 API 文件位於 [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)。
-
-出價者可在 `/bidder` 自行註冊。拍賣者建立真人場次時輸入每位出價者的 username，並在收齊當輪動作後繼續主持。管理員可在實驗表單指派觀察帳戶。用同一瀏覽器試用多個角色時，可使用獨立瀏覽器設定檔，或先登出再切換。
-
-操作員也可將現有出價者帳戶轉為拍賣者或管理員：
-
-```bash
-uv run python -m backend.auction_sim.admin promote USERNAME
-uv run python -m backend.auction_sim.admin promote-auctioneer USERNAME
-```
-
-這些操作會撤銷該帳戶的現有 sessions，需要重新登入。CLI 必須使用與應用程式相同的資料庫設定。
+開啟 [Experiment Lab](http://127.0.0.1:5173/) 登入。Vite 會將 `/api` 和 WebSocket 請求轉到 port 8000。[API 文件](http://127.0.0.1:8000/docs)列出可以呼叫的實驗操作。
 
 亦可先 build frontend，再由 FastAPI 同時提供 API 和網頁：
 
@@ -141,7 +123,7 @@ client.post("/api/auth/logout").raise_for_status()
 client.close()
 ```
 
-這個例子由 Alice 以 80 credits 得標，效用為 20；Bob 支付 0。未設定 `owner_user_id` 的 bidders 只供管理員觀察。若想逐步執行，使用 `/advance` 代替 `/execute`。
+這個例子由 Alice 以 80 credits 得標，效用為 20；Bob 支付 0。若想逐步執行，使用 `/advance` 代替 `/execute`。
 
 ## 測試
 
@@ -228,7 +210,7 @@ docker compose -f compose.postgres.yaml exec simulator python -m backend.auction
 `.env.example` 提供參考值。Docker Compose 會讀 `.env` 進行設定替換；直接啟動的 backend 只讀取 process environment，不會自行載入 `.env`。前後端採同一 origin／Vite proxy，不需要開放 CORS。若透過 HTTPS host 部署，需將該完整 origin 加入允許清單並啟用 Secure cookie。
 
 ```text
-backend/auction_sim/   # API、auth、RBAC、receiver、rules、agents、SQL storage
+backend/auction_sim/   # API、auth、receiver、rules、agents、SQL storage
 backend/tests/         # Backend tests
 frontend/              # React + TypeScript 介面
 docs/                  # 架構和訊息協定
@@ -250,6 +232,15 @@ git push -u origin HEAD
 
 如果已設定 `origin`，先用 `git remote -v` 查看，不要重複新增。這份專案不包含 API keys、環境 secrets、`node_modules` 或本機實驗資料庫。
 
-## 後續版本
+## 使用 Experiment Lab
 
-後續可加入可重現的批次比較及 LLM adapter。外部 agent 仍須透過受驗證的 observation 和訊息協定行動。
+1. 在 `/` 登入，開啟 **Strategy library**，上傳 UTF-8 的 Python 或 Markdown 檔案（上限 32 KiB）。同一帳戶以相同名稱和類型上傳修改版會建立新版本。已建立的拍賣綁定當時選定的版本。
+2. 在 **New experiment** 為每個 bidder 選擇內建策略或上傳版本。Python 範本使用 `class Strategy` 與 `act(self, observation)`，傳回形如 `{"type":"bid","payload":{"amount":80}}` 的動作。每一回合以全新的 Monty 沙箱執行程式，提供該席位的私人資料和公開資訊。可用語法與函式庫請見 [Monty 支援範圍](https://pydantic.dev/docs/monty/limitations/)。
+3. Markdown 席位以檔案內容作為出價指示。建立時選擇支援 Structured Outputs 的 OpenAI 模型並設定呼叫上限。執行時輸入自己的 API key；後端將該席位的觀察與指示送至 OpenAI。呼叫使用該 key 的配額。Key 只用於當次請求，伺服器儲存策略、模型、動作、耗時和供應方回報的 token 用量。重播只讀取事件。模型或執行失敗會顯示錯誤並保留該 bidder 的回合；已嘗試的 OpenAI 呼叫計入上限。
+4. 開啟 **Compare strategies**，選擇密封拍賣機制、抽樣 seed、情境數及要比較的策略。每個情境固定其他兩位 bidder 的 80% 策略、估值和同價順序，只替換 Aster 的決策方式。可匯出逐場 CSV，並用 run ID 找回拍賣。比較平均值採用每組策略皆順利完成的情境，另列失敗次數。
+
+在實驗中展開 **Agent activity** 可查看最近一次拒答或無效出價發生在哪個回合，並核對剩餘的 OpenAI 呼叫次數。
+
+[Python 最佳回應範例](examples/sealed_strategy.py)與 [Agent Markdown 範例](examples/Agent.md)適用於配對的密封拍賣。含上傳策略的場次和執行紀錄只供該策略的擁有者查閱。
+
+要在本機執行批次實驗、透過 DeepSeek API 測試 Markdown 策略，或從已儲存的結算紀錄重算效用與 regret，請參閱[實驗與分析說明](experiments/README.md)。本機輸出放在 `output/`，由 Git 和 Docker 排除。

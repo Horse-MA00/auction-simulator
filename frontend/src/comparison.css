@@ -1,0 +1,44 @@
+.comparison-panel {
+  max-width: 66rem;
+}
+.comparison-panel fieldset {
+  border: 0;
+  padding: 0;
+  margin: 1.25rem 0;
+  min-inline-size: 0;
+}
+.comparison-panel legend {
+  font-weight: 650;
+}
+.comparison-panel .comparison-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+}
+.comparison-panel .comparison-choices label {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 48px;
+}
+.comparison-panel .comparison-choices input {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  accent-color: var(--teal);
+}
+.comparison-table {
+  overflow-x: auto;
+  margin: 1rem 0;
+}
+.comparison-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.comparison-table th,
+.comparison-table td {
+  border-block-end: 1px solid var(--line);
+  padding: 0.7rem 0.5rem;
+  text-align: start;
+}

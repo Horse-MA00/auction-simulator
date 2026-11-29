@@ -13,6 +13,7 @@
 frontend/dist
 frontend/coverage
 data
+output
 *.sqlite3
 *.sqlite3-*
 qa

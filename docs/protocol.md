@@ -2,43 +2,39 @@
 
 ## Authentication
 
-All paths below are relative to `/api`. Except for health, registration and login, endpoints require a valid `auction_session` cookie. The cookie is HttpOnly, SameSite=Strict, and valid for 12 hours. Its Secure attribute is enabled with `AUCTION_COOKIE_SECURE=true` for HTTPS deployments.
+All paths below are relative to `/api`. Except for health and login, endpoints require a valid `auction_session` cookie. The cookie is HttpOnly, SameSite=Strict, and valid for 12 hours. Its Secure attribute is enabled with `AUCTION_COOKIE_SECURE=true` for HTTPS deployments.
 
 | Method | Path | Access and result |
 | --- | --- | --- |
-| POST | `/auth/register` | JSON username/password; creates a `user` and signs it in |
-| POST | `/auth/login` | JSON username/password and optional `portal`; sets a new session cookie |
+| POST | `/auth/login` | Lab username and password in JSON. Sets a new session cookie |
 | GET | `/auth/me` | Current `user` and `csrf_token` |
 | POST | `/auth/logout` | Session + CSRF token; revokes session and clears cookie |
-| GET | `/admin/users` | Administrator only; account IDs, usernames and roles |
 
-Registration and login return `{"user":{"id":"…","username":"…","role":"user"},"csrf_token":"…"}`. The role is `user`, `auctioneer` or `admin`. Registration always creates a `user`. On login, `portal` can request one of these roles. When credentials are valid but the role differs, login returns 403 without issuing a new session. Usernames contain 3–32 ASCII letters, digits, underscores or hyphens and are normalized to lowercase. New passwords must have 5–20 characters; their leading and trailing spaces are significant. Login still accepts existing passwords created under the previous policy.
+Login returns `{"user":{"id":"…","username":"…","role":"admin"},"csrf_token":"…"}`. Lab account names contain 3–32 ASCII letters, digits, underscores or hyphens and are normalized to lowercase. New passwords must have 5–20 characters. Login accepts previously provisioned administrator passwords.
 
-After login, send `X-CSRF-Token` with every authenticated POST. Use `/auth/me` to retrieve the token again after a page reload. The frontend sends same-origin cookies and keeps the CSRF token in memory. Login/registration must have `Content-Type: application/json`. Supplied Origin headers must exactly match the allowlist: configured `AUCTION_ALLOWED_ORIGINS` plus the platform-provided `RENDER_EXTERNAL_URL`, if present. WebSocket upgrades use the same allowlist. Request Host/forwarded headers do not grant trust, and there is no cross-origin CORS grant.
+After login, send `X-CSRF-Token` with every authenticated POST. Use `/auth/me` to retrieve the token again after a page reload. The frontend sends same-origin cookies and keeps the CSRF token in memory. Login must have `Content-Type: application/json`. Supplied Origin headers must exactly match the allowlist: configured `AUCTION_ALLOWED_ORIGINS` plus the platform-provided `RENDER_EXTERNAL_URL`, if present. WebSocket upgrades use the same allowlist. Request Host/forwarded headers do not grant trust, and there is no cross-origin CORS grant.
 
 Example authenticated sequence, using the cookie jar provided by an HTTP client:
 
 ```text
 POST /api/auth/login     JSON {username, password}
-GET  /api/admin/users    Cookie: auction_session=…
+GET  /api/auth/me        Cookie: auction_session=…
 POST /api/runs           Cookie + X-CSRF-Token + JSON configuration
 POST /api/runs/ID/execute  Cookie + X-CSRF-Token
 POST /api/auth/logout   Cookie + X-CSRF-Token
 ```
 
-Create or promote administrators and auctioneers with the local `backend.auction_sim.admin` CLI.
+Create a lab account with `python -m backend.auction_sim.admin create USERNAME`.
 
 ## Run API
 
 | Method | Path | Access and purpose |
 | --- | --- | --- |
 | GET | `/health` | Public service health |
-| GET | `/runs` | Administrator: experiments; auctioneer: own hosted runs; user: assigned runs |
-| POST | `/runs` | Administrator + CSRF: create a scripted experiment |
-| POST | `/host/runs` | Auctioneer + CSRF: create a hosted auction for registered bidders |
+| GET | `/runs` | List accessible lab experiments |
+| POST | `/runs` | Administrator + CSRF: create a strategy experiment |
 | GET | `/runs/{id}` | Authorized account view |
-| POST | `/runs/{id}/advance` | Administrator: apply one scripted action in an experiment. Auctioneer: apply the next auctioneer action in an own hosted run. Requires CSRF. |
-| POST | `/runs/{id}/actions` | Assigned bidder + CSRF: submit a manual action in a hosted auction |
+| POST | `/runs/{id}/advance` | Apply the next scheduled agent action. Requires CSRF. |
 | POST | `/runs/{id}/execute` | Administrator + CSRF: run an experiment to settlement |
 | GET | `/runs/{id}/events?after=0` | Authorized projected events after a cursor |
 | GET | `/runs/{id}/replay?through=N` | Authorized projected run through event `N` |
@@ -47,7 +43,7 @@ Create or promote administrators and auctioneers with the local `backend.auction
 
 The OpenAPI schema at `/docs` is the authoritative source for exact request constraints and response fields.
 
-An administrator creates a run with integer credits. `owner_user_id` is optional; when present, it must identify an existing account returned by `/admin/users`. Leaving it absent creates a bidder that only administrators can inspect:
+The lab accepts integer credits. Each bidder defines its own valuation, budget and strategy.
 
 ```json
 {
@@ -55,15 +51,13 @@ An administrator creates a run with integer credits. `owner_user_id` is optional
   "reserve_price": 50,
   "mechanism": "second_price_sealed_bid",
   "bidders": [
-    {"id": "alice", "name": "Alice", "valuation": 100, "budget": 100, "owner_user_id": "ACCOUNT_UUID"},
+    {"id": "alice", "name": "Alice", "valuation": 100, "budget": 100},
     {"id": "bob", "name": "Bob", "valuation": 90, "budget": 100}
   ]
 }
 ```
 
-For hosted auctions, wrap the same `config` in `{"config":{…},"bidder_usernames":{"alice":"alice-login","bob":"bob-login"}}`. Every bidder ID maps to a different registered `user` account. Hosted runs return `kind: "hosted"` and use private values. Omit scripted strategies, `owner_user_id`, and common-value signals in the hosted configuration. Existing runs without `kind` are experiments.
-
-A manual action uses `{"bidder_id":"alice","round":1,"action_id":"CLIENT_UUID","type":"bid","payload":{"amount":80}}`. The server binds that bidder to the active account, then validates the turn, round and payload through the receiver. Refresh from the returned state and use `next_actor` and `round` when selecting the next action. Reuse `action_id` when retrying the same action for the same bidder and run. A rejected action does not advance the turn. An auctioneer waits for manual actions when the next actor is a bidder.
+The lab schedules each bidder and the scripted auctioneer. Use `next_actor` and `round` to inspect progress.
 
 `mechanism` defaults to `first_price_sealed_bid`. Other formats are `second_price_sealed_bid`, `all_pay_sealed_bid`, `english_auction`, `dutch_auction`, `japanese_auction` and `xor_combinatorial`. A run progresses through `created`, `collecting`, `closed` and `settled`. Results exist only after settlement. The `responded` field records which bidders have responded in the current cycle.
 
@@ -72,20 +66,29 @@ A manual action uses `{"bidder_id":"alice","round":1,"action_id":"CLIENT_UUID","
 | Single-item sealed | Each bidder accepts a compatible `strategy`. The default is `fixed_80`. `value_max` gives the public upper bound for the uniform equilibrium and robust strategies that require a prior. |
 | Open | `price_step` is a positive integer. Dutch uses `start_price` and `reserve_price`. English and Japanese start at the reserve and use `max_price`. There are at most 1,000 price increments. Open views include `current_price`, `active_bidders` and `leader_id` once open. |
 | Japanese common value | Set `value_model` to `common_value_average`. Set three private `signal` values in 0–100, zero reserve, price step 1, maximum price at least 100, and budgets at least 100. Select either `signal_fixed` or `signal_update` for all bidders. The true value used in outcomes is the integer floor of the mean signal. |
-| XOR | Supply `items` as 2–8 distinct `{id, name}` entries and per-bidder `bundle_values` as up to 16 `{item_ids, amount}` entries. `reserve_price` is a minimum per package. `results.allocations` lists public winning bidder and item IDs. Outcome rows add `allocated_items`. The `package_bids` mapping follows ownership. |
+| XOR | Supply `items` as 2–8 distinct `{id, name}` entries and per-bidder `bundle_values` as up to 16 `{item_ids, amount}` entries. `reserve_price` is a minimum per package. `results.allocations` lists public winning bidder and item IDs. Outcome rows add `allocated_items`. The `package_bids` mapping groups submissions by bidder ID. |
 
-For a single-item sealed auction, an ordinary user's `bids` and `outcomes` contain only owned bidders. Other bidders' `valuation`, `budget` and `owner_user_id` are `null`. First- and second-price revenue is visible to the winner's owner. All-pay revenue is visible to an account only if it owns every bidder. A user's own outcome row always shows its actual payment. These restrictions apply during replay and export as well as live reads.
-For open auctions, assigned accounts can see accepted public raises, prices, resolved exits and the public settlement price. Responses to a Dutch or Japanese price are private while the tick is pending. Other bidders' private inputs and outcome rows remain restricted. XOR package amounts and valuations follow bidder ownership, and revenue is authorized on the same basis as all-pay.
+The lab account can inspect the full experiment, including live bids and all outcomes. The agent observation is built separately so that an agent receives only its own private fields and the mechanism's public information.
 
-An auctioneer sees public information from their hosted run, including the winner or allocation and the clearing price in open auctions. Individual sealed submissions and settlement revenue that would reveal sealed amounts are filtered.
-
-Each run requires 2–20 bidders with unique IDs. Valuations must be positive integers; budgets and the reserve price must be nonnegative integers. Individual bids, valuations, budgets and the reserve price are capped at 1,000,000,000 credits. Total seller revenue can reach 20,000,000,000 credits across 20 bidders. `auctioneer`, `receiver` and `system` are reserved IDs. Request validation returns HTTP 422. Unauthenticated requests return 401, missing administrator/CSRF authority returns 403, and an unknown or unassigned run returns 404. Duplicate usernames return 409. Login/registration rate limits return 429 with `Retry-After`.
+Each run requires 2–20 bidders with unique IDs. Valuations must be positive integers; budgets and the reserve price must be nonnegative integers. Individual bids, valuations, budgets and the reserve price are capped at 1,000,000,000 credits. Total seller revenue can reach 20,000,000,000 credits across 20 bidders. `auctioneer`, `receiver` and `system` are reserved IDs. Request validation returns HTTP 422. Unauthenticated requests return 401, missing administrator/CSRF authority returns 403, and an unknown or inaccessible experiment returns 404. Login rate limits return 429 with `Retry-After`.
 
 Every successful step is committed before its API response is returned. `/advance` and `/execute` return the existing result when the run is already settled. They do not reset the experiment. Create another run to repeat a scenario.
 
+## Strategy library and experiments
+
+The lab endpoints require an administrator session. All POST requests use the session CSRF token. `GET /lab/catalog` returns the built-in strategy choices by mechanism and the default model snapshot. `POST /lab/strategies` accepts JSON with `name`, `kind` (`python` or `markdown`) and the exact UTF-8 file contents in `source`. It returns immutable version metadata including `id`, `sha256` and `version`. `GET /lab/strategies` lists only the active account's assets.
+
+Pass `agent_id` in place of `strategy` on an experiment bidder. For Markdown seats, set the run's `llm_model` and `max_llm_calls` at creation (defaults `gpt-5.4-mini-2026-03-17` and 25). External seats support private-value experiments. The common-value benchmark uses its paired built-in policies.
+
+For an external experiment, POST to the existing advance/execute endpoint with an optional JSON body. `expected_event_count` guards against stale commands. Pass `api_key` when the command will execute a Markdown bidder. A busy or stale turn returns HTTP 409; an invalid decision or provider error returns HTTP 422. A failure leaves committed earlier turns intact. A settled run can be replayed or exported without a key. Its administrator export adds `agent_attempts` with status, model, revision, token counts and elapsed time.
+
+The experiment owner can read `GET /runs/{run_id}/agent-attempts` during a run or after settlement. It returns the latest 20 attempts, the total count, and the run's OpenAI call budget, usage and remaining calls. Each attempt records its status and any available timing and token counts.
+
+`POST /lab/comparison/trials` runs one arm of a matched sealed-bid experiment. Supply a UUID in `request_id` and reuse that ID to retry the same trial. Use the same seed, scenario index and mechanism for each arm. The response includes the persisted run ID, completion status, focal utility, revenue and allocative efficiency. The comparison interface combines completed pairs and can export the per-trial rows.
+
 ## Internal agent messages
 
-The orchestrator binds the sender identity independently of the message. The receiver then validates the envelope and action. This internal interface is where a future programmed or LLM adapter can connect.
+The orchestrator binds the sender identity independently of the message. The receiver then validates the envelope and action. Built-in agents, sandboxed Python strategies and Markdown/OpenAI adapters submit actions through this interface.
 
 | Field | Meaning |
 | --- | --- |
@@ -101,11 +104,11 @@ An envelope does not grant authority by claiming an auctioneer or bidder identit
 
 An open mechanism permits `bid` and `pass` for English, `accept` and `wait` for Dutch, or `stay` and `drop_out` for Japanese. The auctioneer uses `tick` to resolve a clock price after all active bidders respond. An XOR bidder sends `package_bids` with payload `{"bids": [{"item_ids": ["a", "b"], "amount": 100}]}` or abstains.
 
-Bidder observations contain only the actor's private inputs and allowed public state. A clock observer can see resolved ticks and public exits, while another bidder's responses at the current price remain private. Strategies and ties are deterministic for a fixed configuration. Event and run identifiers and timestamps are generated per run.
+Bidder observations contain only the actor's private inputs and allowed public state. A clock observer can see resolved ticks and public exits, while another bidder's responses at the current price remain private. Built-in strategies and tie-breaking are deterministic for a fixed configuration. Model decisions can vary on a fresh run. Replay uses the recorded actions. Event and run identifiers and timestamps are generated per run.
 
 ## Events, live updates and replay
 
-Events have a run-local increasing `seq`, `type`, `actor`, `round`, `visibility`, `payload` and `created_at`. Visibility labels describe the stored event; actual account access is enforced by payload projection. Clients deduplicate by `seq` and request events after the last cursor when reconnecting. A WebSocket sends batches like:
+Events have a run-local increasing `seq`, `type`, `actor`, `round`, `visibility`, `payload` and `created_at`. The visibility label records whether the mechanism treats the event as public or private. Reading an event requires access to its experiment. Clients deduplicate by `seq` and request events after the last cursor when reconnecting. A WebSocket sends batches like:
 
 ```json
 {"type": "events", "events": []}
@@ -113,6 +116,6 @@ Events have a run-local increasing `seq`, `type`, `actor`, `round`, `visibility`
 
 When there is no new event, the server may send `{"type":"heartbeat"}`. The stream is derived from persisted events; it does not execute auction logic. REST reads remain available if a WebSocket disconnects.
 
-Administrators receive full event payloads for experiments. Bidders receive their own bid/abstention payloads and filtered public events. Hosted auctioneers receive the public projection. Other private messages and raw rejection payloads are redacted even after settlement. The first stored event has sequence 1; replay accepts a `through` value from 1 to the run's latest event count, or omits it to replay all events.
+The lab account receives the experiment’s full event history. The first stored event has sequence 1; replay accepts a `through` value from 1 to the run's latest event count, or omits it to replay all events.
 
 Replay reads the persisted event sequence through the selected event and applies the same account projection rules as the live view. It does not advance a run or call an agent. The final replay matches the live settled view for that account. Export is available only after settlement and includes no broader permissions than normal reads. WebSocket authentication is rechecked while streaming; expired or revoked sessions are disconnected.

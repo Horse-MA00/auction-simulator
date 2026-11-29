@@ -59,7 +59,7 @@ def test_english_raise_reopens_all_challengers_and_keeps_public_price():
         action(auction, state, "bid", amount=49)
     action(auction, state, "pass")  # a
     event = action(auction, state, "bid", amount=50)  # b
-    assert auction.public_event_payload(event) == {"bidder_id": "b", "amount": 50}
+    assert event["payload"] == {"bidder_id": "b", "amount": 50}
     assert auction.next_actor(state) == "a"
     assert auction.observe_fields(state, "a")["minimum_bid"] == 60
     with pytest.raises(InvalidAction, match="maximum"):
@@ -86,7 +86,7 @@ def test_dutch_freezes_same_tick_and_evaluates_reserve_before_closing():
     with pytest.raises(InvalidAction, match="Stale"):
         action(auction, state, "accept", round=1)
     event = action(auction, state, "accept")
-    assert auction.public_event_payload(event) is None
+    assert event["visibility"] == "private"
     assert auction.observe_fields(state, "b")["current_price"] == 93
     assert auction.observe_fields(state, "b")["leader_id"] is None
     action(auction, state, "accept")
@@ -113,13 +113,13 @@ def test_japanese_dropouts_reveal_price_after_tick_and_exits_are_irrevocable():
     state = initial(auction, start=10, reserve=10, step=10)
     action(auction, state, "open")
     pending = action(auction, state, "drop_out")
-    assert auction.public_event_payload(pending) is None
+    assert pending["visibility"] == "private"
     assert auction.observe_fields(state, "b")["active_bidders"] == ("a", "b", "c")
     assert auction.observe_fields(state, "b")["public_history"] == ()
     action(auction, state, "stay")
     action(auction, state, "stay")
     event = action(auction, state, "tick")
-    assert auction.public_event_payload(event)["dropped_out"] == ["a"]
+    assert event["payload"]["dropped_out"] == ["a"]
     assert auction.observe_fields(state, "b")["public_history"] == (("a", 10),)
     assert auction.observe_fields(state, "b")["active_bidders"] == ("b", "c")
     with pytest.raises(InvalidAction, match="scheduled actor"):
@@ -129,9 +129,6 @@ def test_japanese_dropouts_reveal_price_after_tick_and_exits_are_irrevocable():
     action(auction, state, "tick")
     result = settle(auction, state)
     assert (result["winner_id"], result["revenue"]) == ("c", 20)
-    projected = auction.results_view(result, {"a"}, ["a", "b", "c"])
-    assert projected["revenue"] == 20
-    assert [row["bidder_id"] for row in projected["outcomes"]] == ["a"]
 
 
 def test_japanese_all_exit_atomically_uses_the_previous_price_or_no_sale():
@@ -172,24 +169,21 @@ def test_common_value_comes_from_separate_true_state_only_at_settlement():
     assert result["outcomes"][2]["utility"] == 1
 
 
-def _session(client, username, *, register=False):
-    action = "register" if register else "login"
+def _session(client, username):
     response = client.post(
-        f"/api/auth/{action}", json={"username": username, "password": "clock-review"}
+        "/api/auth/login", json={"username": username, "password": "clock-review"}
     )
-    assert response.status_code in (200, 201), response.text
+    assert response.status_code == 200, response.text
     data = response.json()
     client.headers["X-CSRF-Token"] = data["csrf_token"]
-    return data["user"]
 
 
-def test_clock_restarts_with_pending_actions_and_keeps_role_specific_history(tmp_path):
+def test_clock_restarts_with_pending_actions_and_replays_the_same_history(tmp_path):
     database = tmp_path / "clock.sqlite3"
     app = create_app(db_path=database)
-    with TestClient(app) as admin, TestClient(app) as viewer:
+    with TestClient(app) as admin:
         app.state.auth.create_admin("clock-admin", "clock-review")
         _session(admin, "clock-admin")
-        user = _session(viewer, "clock-viewer", register=True)
         config = {
             "item_name": "Clock privacy",
             "mechanism": "japanese_auction",
@@ -203,7 +197,6 @@ def test_clock_restarts_with_pending_actions_and_keeps_role_specific_history(tmp
                     "name": "B",
                     "valuation": 20,
                     "budget": 100,
-                    "owner_user_id": user["id"],
                 },
                 {"id": "c", "name": "C", "valuation": 45, "budget": 100},
             ],
@@ -217,33 +210,27 @@ def test_clock_restarts_with_pending_actions_and_keeps_role_specific_history(tmp
         pending_seq = response.json()["event_count"]
         admin_event = admin.get(f"{path}/events").json()["events"][-1]
         assert admin_event["payload"] == {"bidder_id": "a", "decision": "drop_out"}
-        viewer_event = viewer.get(f"{path}/events").json()["events"][-1]
-        assert viewer_event["payload"] == {"bidder_id": "a", "redacted": True}
-        pending_view = viewer.get(path).json()
+        pending_view = admin.get(path).json()
         assert pending_view["active_bidders"] == ["a", "b", "c"]
 
     app = create_app(db_path=database)
-    with TestClient(app) as admin, TestClient(app) as viewer, TestClient(app) as outsider:
+    with TestClient(app) as admin:
         _session(admin, "clock-admin")
-        _session(viewer, "clock-viewer")
-        _session(outsider, "unassigned", register=True)
-        assert viewer.get(path).json() == pending_view
+        assert admin.get(path).json() == pending_view
         result = admin.post(f"{path}/execute")
         assert result.status_code == 200, result.text
         assert result.json()["results"]["winner_id"] == "c"
-        live = viewer.get(path).json()
-        assert live["bidders"][0]["valuation"] is None
+        live = admin.get(path).json()
+        assert live["bidders"][0]["valuation"] == 5
         assert live["results"]["winning_bid"] == 30
-        assert [row["bidder_id"] for row in live["results"]["outcomes"]] == ["b"]
-        assert viewer.get(f"{path}/replay").json() == live
-        assert viewer.get(f"{path}/replay?through={pending_seq}").json() == pending_view
-        events = viewer.get(f"{path}/events").json()["events"]
+        assert [row["bidder_id"] for row in live["results"]["outcomes"]] == ["a", "b", "c"]
+        assert admin.get(f"{path}/replay").json() == live
+        assert admin.get(f"{path}/replay?through={pending_seq}").json() == pending_view
+        events = admin.get(f"{path}/events").json()["events"]
         ticks = [event["payload"] for event in events if event["type"] == "clock_tick_resolved"]
         assert ticks[0]["dropped_out"] == ["a"]
         assert ticks[0]["price"] == 10
-        assert next(event for event in events if event["seq"] == pending_seq) == viewer_event
-        assert viewer.get(f"{path}/export").json()["events"] == events
-        with viewer.websocket_connect(f"{path}/ws") as stream:
+        assert next(event for event in events if event["seq"] == pending_seq) == admin_event
+        assert admin.get(f"{path}/export").json()["events"] == events
+        with admin.websocket_connect(f"{path}/ws") as stream:
             assert stream.receive_json()["events"] == events
-        for suffix in ("", "/events", "/replay", "/export"):
-            assert outsider.get(f"{path}{suffix}").status_code == 404

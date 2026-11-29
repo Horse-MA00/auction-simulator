@@ -5,20 +5,6 @@ from typing import ClassVar
 from .errors import InvalidAction
 from .models import BidPayload, EmptyPayload, Message
 
-PUBLIC_DYNAMIC_FIELDS = {
-    "auction_opened": ("reserve_price", "current_price", "active_bidders"),
-    "bid_raised": ("bidder_id", "amount"),
-    "bidder_passed": ("bidder_id",),
-    "clock_tick_resolved": (
-        "price",
-        "next_price",
-        "active_bidders",
-        "dropped_out",
-        "winner_id",
-        "winning_price",
-    ),
-}
-
 
 def _budget(state: dict, actor: str) -> int:
     return next(bidder["budget"] for bidder in state["bidders"] if bidder["id"] == actor)
@@ -135,18 +121,6 @@ class DynamicAuction:
             "revenue": price or 0,
             "outcomes": outcomes,
         }
-
-    def results_view(self, results: dict, owned: set[str], bidder_ids: list[str]) -> dict:
-        return {
-            **results,
-            "outcomes": [row.copy() for row in results["outcomes"] if row["bidder_id"] in owned],
-        }
-
-    @staticmethod
-    def public_event_payload(event: dict) -> dict | None:
-        if event["visibility"] != "public" or event["type"] not in PUBLIC_DYNAMIC_FIELDS:
-            return None
-        return {field: event["payload"][field] for field in PUBLIC_DYNAMIC_FIELDS[event["type"]]}
 
 
 class EnglishAuction(DynamicAuction):
