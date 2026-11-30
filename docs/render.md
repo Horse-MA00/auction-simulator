@@ -9,7 +9,7 @@
 1. 登入 [Render Dashboard](https://dashboard.render.com/)。
 2. 選擇 **New → Blueprint**。
 3. 連接 GitHub，選擇 `Horse-MA00/auction-simulator`。若看不到 repository，調整 Render GitHub App 的 repository access。
-4. Branch 選擇 **`auction-simulator-v0`**；Blueprint Path 使用 **`render.yaml`**。
+4. Branch 選擇 **`master`**；Blueprint Path 使用 **`render.yaml`**。
 5. 設定 Blueprint 名稱，例如 `han2601`。
 6. 檢查預覽：`han2601-auction` Web Service 和 `han2601-postgres` database。確認地區、方案及費用後才按建立／Deploy Blueprint。
 
@@ -49,14 +49,14 @@ python -m backend.auction_sim.admin create admin
 - 開啟網站的 `/api/health`，應顯示 `{"status":"ok"}`。
 - 登入 **Experiment Lab**，建立第一價格密封拍賣，為每個席位選擇內建策略。執行至結算，再開啟重播核對得標者及付款。
 - 重新部署後確認帳戶和拍賣仍存在。
-- 後續將程式 push 到 `auction-simulator-v0`，由 Render 的 auto-deploy 設定決定是否自動部署；也可在 Dashboard 使用 Manual Deploy。
+- 後續將程式 push 到 `master`，由 Render 的 auto-deploy 設定決定是否自動部署；也可在 Dashboard 使用 Manual Deploy。
 - 想用自訂域名時，先在 Render Settings → Custom Domains 完成 DNS 和 TLS 設定，再把新 origin 加入 `AUCTION_ALLOWED_ORIGINS`，多個 origin 用逗號分隔。Render 自己的網址會自動保留在允許清單中。若舊 Blueprint 曾替此變數設定 self-reference，請將它改成自訂域名的明確值。
 
 ## 常見問題
 
 **登入出現 `Request origin is not allowed`：** 新版程式會自動讀取 Render 的 `RENDER_EXTERNAL_URL`。先確認已部署 GitHub 最新 commit；若用自訂域名，將瀏覽器的 `https://主機名稱` 加入 `AUCTION_ALLOWED_ORIGINS`，不要包含路徑或結尾斜線，再重新部署。舊版本也可暫時用此變數明確設定實際的 `onrender.com` 網址。只允許此服務的精確網址，不允許所有 `*.onrender.com`。
 
-**Build 找不到 Dockerfile：** 確認使用 `auction-simulator-v0` branch、repository 根目錄，以及 `./Dockerfile`，不要選 frontend 子目錄。
+**Build 找不到 Dockerfile：** 確認使用 `master` branch、repository 根目錄，以及 `./Dockerfile`，不要選 frontend 子目錄。
 
 **Database connection failed：** 確認 database 已可用、兩個服務同區，且 `AUCTION_DATABASE_URL` 使用 Blueprint 引用的 Internal Database URL。
 

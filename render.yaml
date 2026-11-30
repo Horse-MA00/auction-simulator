@@ -6,7 +6,7 @@ services:
     name: han2601-auction
     runtime: docker
     repo: https://github.com/Horse-MA00/auction-simulator.git
-    branch: auction-simulator-v0
+    branch: master
     region: singapore
     plan: 0.5c-512mb
     dockerfilePath: ./Dockerfile
