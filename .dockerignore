@@ -1,10 +1,6 @@
-.git
-.github
-.DS_Store
-.env
-.env.*
+# Keep project-local configuration and credentials out of the build context.
+.*
 !.env.example
-.venv
 **/__pycache__
 **/.pytest_cache
 **/.ruff_cache
@@ -19,7 +15,4 @@ output
 qa
 deliverables
 docker
-build_planning_report.py
-.codex
-.agents
-.aws
+datasets

@@ -119,6 +119,7 @@ export interface Run extends Omit<RunConfig, 'bidders'> {
 
 export type RunSummary = Pick<Run, 'id' | 'item_name' | 'mechanism' | 'status' | 'created_at'>;
 export interface AuctionEvent {
+  decision_note?: { source: 'model' | 'python' | 'rule'; text: string } | null;
   seq: number;
   type: string;
   actor: string;

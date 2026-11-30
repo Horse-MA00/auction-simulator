@@ -83,7 +83,7 @@ class Receiver:
                         break
             return visible
 
-    def _receive(self, conn, state: dict, raw: dict, actor: str) -> dict:
+    def _receive(self, conn, state: dict, raw: dict, actor: str, decision_note=None) -> dict:
         run_id = state["id"]
         # The actor is bound by our runner, never taken on trust from the message sender field.
         canonical = json.dumps(raw, sort_keys=True)
@@ -112,7 +112,8 @@ class Receiver:
                 raise InvalidAction("Message sender does not match the bound actor")
             kind, payload, visibility = validate_action(state, message)
             state = self.store.append(
-                conn, run_id, state, kind, actor, payload, visibility, message.message_id
+                conn, run_id, state, kind, actor, payload, visibility,
+                message.message_id, decision_note,
             )
             accepted, error = True, None
         except (ValidationError, InvalidAction) as exc:
@@ -169,7 +170,10 @@ class Receiver:
             if not seat.get("agent_id"):
                 agent = self.auctioneer if actor == "auctioneer" else self.bidder
                 message = agent.act(observation)
-                receipt = self._receive(conn, state, message.model_dump(), actor)
+                note = None
+                if message._rule_summary:
+                    note = {"source": "rule", "text": message._rule_summary}
+                receipt = self._receive(conn, state, message.model_dump(), actor, note)
                 if not receipt["accepted"]:
                     raise RuntimeError(f"Built-in agent action failed: {receipt['error']}")
                 return account_view(receipt["state"], viewer)
@@ -206,7 +210,10 @@ class Receiver:
                 envelope = {"type": decision["type"], "payload": decision["payload"],
                             "message_id": attempt, "session_id": run_id, "sender": actor,
                             "round": observation.round}
-                receipt = self._receive(conn, current, envelope, actor)
+                note = None
+                if decision.get("summary"):
+                    note = {"source": "model" if model else "python", "text": decision["summary"]}
+                receipt = self._receive(conn, current, envelope, actor, note)
                 current = receipt["state"]
                 error = receipt["error"]
                 if not receipt["accepted"]:

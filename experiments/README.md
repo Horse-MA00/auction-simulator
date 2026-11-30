@@ -1,57 +1,91 @@
-# 三種密封拍賣的配對實驗
+# Auction experiments
 
-這組程式比較同一競投者在第一價格、第二價格和全支付拍賣中的出價、得標率及效用。可在本機產生新的模擬資料，也可從自己保存的拍賣匯出檔或模型決策紀錄重新分析。
-
-## 程式策略與配對方法
-
-每個情境有三位風險中立的競投者，各自獨立抽取 1 至 1,500 credits 的整數私人估值。底價為 0，每人的預算均為 1,500 credits。程式按照 seed 抽樣，逐個情境輪換同價優先次序。同一情境的估值與優先次序在各組相同。
-
-主實驗只更換 Aster 的策略。Birch 和 Cedar 均按估值的 80% 向下取整出價。第四個策略組讓三位競投者都使用均衡基準，可用來比較不同機制的賣方收入。
-
-| 策略 | 第一價格 | 第二價格 | 全支付 |
-| --- | --- | --- | --- |
-| Fixed 80% | ⌊0.8v⌋ | ⌊0.8v⌋ | ⌊0.8v⌋ |
-| 均衡基準 | ⌊2v/3⌋ | v | ⌊2v³/(3H²)⌋ |
-| 最佳回應 | 最大化 (v − b) × P(得標) | 如實出價 v | 最大化 v × P(得標) − b |
-
-`v` 是自己的估值，`H` 是公開的估值上限，`b` 是候選出價。均衡公式假設連續均勻私人估值。最佳回應按實驗的整數估值分布和同價順序計算得標機率，並把棄標列為效用 0 的選項。[Stanford 拍賣講義](https://theory.stanford.edu/~tim/f16/l/l14.pdf) [MIT 拍賣講義](https://ocw.mit.edu/courses/14-271-industrial-organization-i-fall-2022/mit14_271_f22_lec22slides.pdf)
-
-## 離線執行程式策略實驗
-
-先在專案根目錄以 `uv sync --frozen` 安裝依賴。以下範例使用記憶體 SQLite 和模擬器的 Receiver。第一行需要全新的輸出目錄。改變 `--seed` 可抽取另一組估值，`--samples` 至少須為 2。
+The final study compares DeepSeek Flash, Claude Sonnet 4.5, GPT-4o (2024-11-20) and Gemini 3.1 Pro Preview at a shared limit of 4,096 output tokens. A separate control experiment settles 12,024 auctions with programmed bidders. Both datasets are available as CSVs. Run the following command from the repository root with Python 3.11 or later to analyze the published observations offline.
 
 ```sh
-uv run --offline python -m experiments.sealed_bid output/sealed-demo --samples 6 --seed 42
-uv run --offline python -m experiments.sealed_bid output/sealed-demo --analyze-only
-uv run --offline python -m experiments.sealed_bid_effects output/sealed-demo
+python3 -m experiments.analyze_public_results
 ```
 
-- `scenarios.csv` 保存 seed、估值與同價順序。`exports.zip` 內每場有一份原始匯出 JSON。
-- `summary.csv` 彙整 Aster 的得標率、平均效用及賣方平均收入。每組平均值包含落敗與棄標。個別策略的效用差以同一情境的 Fixed 80% 為基準。
-- `sealed_bid_effects` 按出價和同價順序獨立重算付款、得標者和效用。`outcomes.csv` 保存逐場紀錄，`paired_effects.csv` 彙整相對 Fixed 80% 的配對差與近似 95% 信賴區間（平均差 ± 1.96 × 配對差的標準誤）。三人都使用均衡策略時，這項差值包含對手改變策略的影響。
+The data dictionary lists the files, units, case identifiers and coverage of each phase. [Published datasets](../datasets/README.md)
 
-## 模型先導實驗
+## Four-model experiment
 
-先導實驗以相同的估值、對手和同價規則配對 Fixed 80%、Python 最佳回應及模型三個策略。模型只收到該輪自己的觀察與策略說明。先導實驗執行器使用 POSIX 檔案鎖，可在 macOS、Linux 或 WSL 使用。
+| Task | Paired design | Outcome |
+| --- | --- | --- |
+| Round-nine checkpoint | Five shuffled blocks of 40%, 50%, 60%, 70% and 80% low-price probabilities for the final item, repeated under v1 and v2 | Buy or save, expected utility and regret. A separate request asks the model to explain its locked v2 bid. |
+| Three sealed formats | Ten seed-2601 valuation profiles per format. Two rivals each bid 80% of their own valuation, rounded down. | Realized utility against the sampled rivals and expected regret over all 1,500² rival valuation pairs. |
+| English, Dutch, Japanese and XOR | Five fixed cases per format, with announced deterministic rival policies | Realized utility and the gap to the best reachable settlement. All turns on one clock count as one episode. |
+| Sequential campaigns | Seed 11, with 40% or 80% low-price probability, starting in round one or after eight shared Fixed 80% rounds | Final utility and balance for a completed campaign. Fixed 80%, pacing and dynamic programming each play all four conditions. |
+
+At the common round-nine checkpoint the bidder has 100 credits. Buying requires a bid above 50, pays 50, and earns 30. Saving can earn 50 in the final round when the low price occurs. The two choices tie at 60%. The same model and case must have valid decisions under both prompts to enter a paired prompt comparison. For comparisons across four models, the matched set is the intersection of their valid cases. The coverage table also counts cases that failed validation.
+
+### Recollect the model decisions
+
+Install the simulator dependencies with `uv sync --frozen`. Collection uses POSIX file locks and runs on Linux, macOS or WSL. It sends paid model requests using `DEEPSEEK_API_KEY` for DeepSeek's official API and `OPENROUTER_API_KEY` for the other three models. Provider access to the specified model IDs is required. The runner generates the valuations, checkpoint schedule and starting states from this repository. Hosted models can give different responses on a later run.
 
 ```sh
-uv run --offline python -m experiments.deepseek_pilot --dry-run --output output/pilot-demo --seed 42
-uv run --offline python -m experiments.deepseek_pilot --fixture --output output/pilot-fixture --seed 42
+uv run --offline python -m experiments.unified_batch --output output/replication
+uv run --offline python -m experiments.unified_exports --directory output/replication
+uv run --offline python -m experiments.unified_analysis --output output/replication --no-figure
 ```
 
-`--dry-run` 會結算兩組程式策略並準備模型的提示詞。`--fixture` 在獨立目錄用本機測試動作驗證結算流程。兩者均可離線執行。需要收集模型決策時，以 `--live` 明確指定供應商的 HTTPS origin、模型及存放憑證的環境變數，可用 `--limit` 限制每次執行的新增請求數。執行 `python -m experiments.deepseek_pilot --help` 可查看選項。恢復批次時指定原目錄，程式會沿用紀錄中的 seed。
+The first command contacts the providers. `uv --offline` controls package resolution. Use `--model` or `--phase` to narrow acquisition, and run the collector again in the same directory to resume. The second command expects a finished four-model batch. It replays outcomes, writes the decision, auction, campaign and coverage CSVs, and totals usage reported by the providers. Model IDs, instructions and dispatched settings are recorded in the local ledgers. For the original study, 100 Sonnet and Gemini checkpoint responses came from a prior run with identical messages and settings. If both private batches are available, pass the earlier `high-token-checkpoint` directory to `unified_exports --reused-checkpoints` to reproduce the usage split by origin.
 
-若已有自己的 `rows.jsonl`，將下列路徑換成該檔案所在的目錄即可離線分析，無需 API 金鑰。
+The third command generates the model comparison tables as JSON and LaTeX. To generate the accompanying PNGs, run `uv run --with matplotlib python -m experiments.unified_analysis --output output/replication`. Keep raw model ledgers and generated reports under `output/`, which Git ignores.
+
+### Bidder instructions and observations
+
+The links below point to the text and message builders used by the bidders. Each builder adds the information available to the bidder at the current decision.
+
+| Task | Sources |
+| --- | --- |
+| Sealed action | [Agent strategy](../examples/Agent.md) and [action format and observation builder](deepseek_pilot.py) |
+| Sealed action with an explanation, used by the local Qwen pilot | [Pilot message wrapper](deepseek_pilot.py) and [summary instruction](../backend/auction_sim/external_agents.py) |
+| Sequential bid | [V1 instructions and shared forecast builder](../backend/auction_sim/sequential_api.py) and [v2 instructions](../backend/auction_sim/sequential-bid-v2.md) |
+| Separate explanation of a locked bid | [Explanation prompt and input builder](router_threshold.py) |
+| English, Dutch and Japanese decisions | [Bidder objective and message builder](mechanism_study.py) and [clock rules, legal actions and observations](clock_study.py) |
+| XOR package decision | [Bidder objective and message builder](mechanism_study.py) and [XOR rules, case and response format](xor_study.py) |
+
+## Programmed sealed-bid controls
+
+The published run uses 1,002 independent valuation profiles at seed 2601, each repeated in three mechanisms and four strategy groups. Each bidder draws a uniform integer valuation from 1 to 1,500, has a budget of 1,500 and faces a reserve of zero. Tie priority rotates by profile. To regenerate the 12,024 settlements and their paired effects locally, choose a new output directory.
 
 ```sh
-uv run --offline python -m experiments.deepseek_pilot_summary output/pilot-demo
-uv run --offline python -m experiments.pilot_regret output/pilot-demo
+uv run --offline python -m experiments.sealed_bid output/controls --samples 1002 --seed 2601
+uv run --offline python -m experiments.sealed_bid_effects output/controls
 ```
 
-`summary.json` 按機制及策略彙整三組均已結算、且模型正常完成回覆的配對。`sample_trace.json` 保存一個配對案例，若無配對則取一個已發出請求的案例，如無請求則為 `null`。`expected_regret.json` 在兩名對手的所有可能估值下，計算所選動作相對最佳回應少取得的期望效用。輸出包含來源紀錄的 SHA-256。離線測試動作不計入模型結果。
+Fixed 80%, equilibrium and best response change only Aster's policy. Birch and Cedar bid 80% of their value, rounded down. The fourth group assigns all three bidders the equilibrium policy. The equilibrium bids for value `v` and upper bound `H` are `floor(2v/3)` in first-price, `v` in second-price and `floor(2v³/(3H²))` in all-pay. These are continuous-uniform benchmarks. The best response maximizes expected utility over the experiment's integer rival values and includes abstention. [Stanford auction lecture](https://theory.stanford.edu/~tim/f16/l/l14.pdf) · [MIT auction lecture](https://ocw.mit.edu/courses/14-271-industrial-organization-i-fall-2022/mit14_271_f22_lec22slides.pdf)
 
-如需用自己的有效模型配對繪製平均效用圖，另需 Matplotlib。以下指令會在環境中加入繪圖依賴並將 PNG 寫到紀錄所在目錄。已快取繪圖依賴時可加上 `--offline`。
+`sealed_bid` records the scenarios, zipped simulator exports and per-arm summaries. `sealed_bid_effects` independently checks the winner and payments, writes per-auction outcomes, and computes mean within-profile differences and approximate 95% intervals using 1.96 paired standard errors. The all-equilibrium comparison includes changes in the rival strategies. For a short simulation, use `--samples 6`. To resummarize an existing export, supply its directory to `sealed_bid --analyze-only`.
+
+## Earlier DeepSeek and local Ollama pilots
+
+The original pilot pairs the same 30 sealed cases with two programmed controls. An offline dry run settles the controls and prepares the model prompts. Fixture mode exercises model-action settlement with local inputs. Use separate directories for different prompts and for fixtures.
 
 ```sh
-uv run --with matplotlib python -m experiments.deepseek_pilot_figure output/pilot-demo
+uv run --offline python -m experiments.deepseek_pilot --dry-run --output output/pilot --seed 2601
+uv run --offline python -m experiments.deepseek_pilot --fixture --output output/fixture --seed 2601
+```
+
+For live collection, `deepseek_pilot --help` describes the explicit `--live` flag, HTTPS origin, model, credential environment variable and request limit. `--decision-summary` collects an explanation with the action. The Qwen pilot uses a local Ollama installation with `qwen3:8b` and can reuse the valuation design produced by the dry run. The paired Qwen/DeepSeek comparison requires completed live decisions from both models.
+
+```sh
+uv run --offline python -m experiments.ollama_pilot output/pilot/rows.jsonl output/qwen
+uv run --offline python -m experiments.deepseek_pilot_summary output/pilot
+uv run --offline python -m experiments.pilot_regret output/pilot
+uv run --offline python -m experiments.ollama_pilot_summary output/qwen/rows.jsonl output/pilot/rows.jsonl output/pilot-comparison.md
+```
+
+`deepseek_pilot_summary` records paired outcomes, a sample decision trace and the ledger hash. `pilot_regret` scores expected regret against the fixed-rival strategy. To plot mean utility from valid model pairs, run `uv run --with matplotlib python -m experiments.deepseek_pilot_figure output/pilot`.
+
+The earlier DeepSeek and local Qwen checkpoint and mechanism studies also have independent collectors. For each experiment run the collector once per provider, using `--provider deepseek` or `--provider qwen`. Then run the corresponding summary against the same output directory. The sequential collector and summary both accept `--prompt-version v1` or `--prompt-version v2`. Their default directories are version-specific.
+
+```sh
+uv run --offline python -m experiments.sequential_threshold --provider qwen --prompt-version v2
+uv run --offline python -m experiments.sequential_threshold --provider deepseek --prompt-version v2
+uv run --offline python -m experiments.sequential_threshold_summary --prompt-version v2
+uv run --offline python -m experiments.mechanism_study --provider qwen
+uv run --offline python -m experiments.mechanism_study --provider deepseek
+uv run --offline python -m experiments.mechanism_study_summary
 ```

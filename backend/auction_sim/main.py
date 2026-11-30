@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import lab
+from . import lab, sequential_api
 from .auth import (
     AuthError,
     AuthService,
@@ -199,6 +199,20 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def comparison_trial(form: TrialRequest, viewer: dict = Depends(mutation)):
         return run_trial(receiver, form, viewer)
 
+    @app.post("/api/lab/sequential/runs", status_code=201)
+    def create_sequential(form: sequential_api.StartRequest, viewer: dict = Depends(mutation)):
+        return sequential_api.create_run(store, viewer, form)
+
+    @app.get("/api/lab/sequential/runs/{run_id}")
+    def get_sequential(run_id: str, viewer: dict = Depends(user)):
+        return sequential_api.get_run(store, viewer, run_id)
+
+    @app.post("/api/lab/sequential/runs/{run_id}/advance")
+    def advance_sequential(
+        run_id: str, form: sequential_api.AdvanceRequest, viewer: dict = Depends(mutation)
+    ):
+        return sequential_api.advance_run(store, viewer, run_id, form)
+
     @app.get("/api/lab/strategies")
     def list_strategies(viewer: dict = Depends(user)):
         return {"strategies": lab.strategies(store, viewer["id"])}
@@ -240,7 +254,10 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     ):
         return receiver.execute(run_id, viewer, options)
 
-    @app.get("/api/runs/{run_id}/events", response_model=EventsResponse)
+    @app.get(
+        "/api/runs/{run_id}/events", response_model=EventsResponse,
+        response_model_exclude_unset=True,
+    )
     def events(
         run_id: str, after: int = Query(default=0, ge=0, le=2**63 - 1), viewer: dict = Depends(user)
     ):

@@ -1,0 +1,75 @@
+.sequential-panel > p,
+.sequential-panel fieldset > p {
+  margin-block-start: 0.65rem;
+  max-inline-size: 76ch;
+}
+.sequential-panel .comparison-choices input {
+  block-size: 1.15rem;
+}
+.sequential-panel summary {
+  cursor: pointer;
+  padding-block: 0.7rem;
+  color: var(--teal);
+  font-weight: 650;
+}
+.sequential-panel input[type='file'] {
+  padding: 0.55rem;
+  block-size: auto;
+}
+.sequential-open {
+  margin-block-start: 1rem;
+  border-block-start: 1px solid var(--line);
+}
+.sequential-panel .button.secondary {
+  margin-block: 0.2rem;
+}
+.sequential-panel p[role='status']:empty {
+  margin: 0;
+}
+.sequential-table {
+  max-inline-size: 100%;
+  max-block-size: min(36rem, 75vh);
+}
+.sequential-table table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.sequential-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: var(--paper);
+}
+.sequential-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: white;
+}
+.sequential-table td {
+  white-space: nowrap;
+}
+.sequential-table th {
+  min-inline-size: 5rem;
+}
+.sequential-table caption {
+  padding-block: 0.7rem;
+  text-align: start;
+  font-weight: 650;
+}
+.sequential-table .sequential-bid {
+  color: var(--teal);
+  font-weight: 700;
+}
+.sequential-table .sequential-ninth > * {
+  background: #e2f2ec;
+}
+.sequential-table small {
+  display: block;
+  color: var(--muted);
+  font-weight: 500;
+}
+.sequential-history-picker {
+  margin-block: 1rem;
+  max-inline-size: 24rem;
+}

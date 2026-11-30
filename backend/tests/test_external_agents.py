@@ -95,16 +95,27 @@ def test_markdown_uses_structured_decisions_and_minimal_observation(monkeypatch,
     envelope = {
         "status": "completed",
         "output": [
+            {"type": "reasoning", "summary": [{"text": "ignored provider metadata"}]},
             {
                 "type": "message",
-                "content": [{"type": "output_text", "text": json.dumps({"decision": decision})}],
-            }
+                "content": [
+                    {
+                        "type": "output_text",
+                        "text": json.dumps(
+                            {"decision": decision, "summary": "I chose an affordable bid."}
+                        ),
+                    }
+                ],
+            },
         ],
         "usage": {"input_tokens": 90, "output_tokens": 11, "private": "not recorded"},
     }
     request = mock_provider(monkeypatch, envelope)
     usage = {}
-    assert call_provider(observation, usage) == decision
+    assert call_provider(observation, usage) == {
+        **decision,
+        "summary": "I chose an affordable bid.",
+    }
     assert usage == {"input_tokens": 90, "output_tokens": 11}
     assert request["host"] == "api.openai.com"
     assert (request["method"], request["path"]) == ("POST", "/v1/responses")

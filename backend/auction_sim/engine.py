@@ -74,6 +74,7 @@ def public_view(state: dict, *, reveal_sealed_bids: bool = False) -> dict:
 
 def public_event(event: dict) -> dict:
     view = deepcopy(event)
+    view.pop("decision_note", None)
     if view["visibility"] == "private":
         view["payload"] = {"bidder_id": view["actor"], "redacted": True}
     return view

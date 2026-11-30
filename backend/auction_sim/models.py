@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, SecretStr, model_validator
 
 MAX_CREDITS = 1_000_000_000
 MAX_BIDDERS = 20
@@ -187,6 +187,8 @@ class RunConfig(StrictModel):
 
 
 class Message(StrictModel):
+    # In-process strategy metadata, excluded from the wire envelope and its idempotency key.
+    _rule_summary: str | None = PrivateAttr(default=None)
     message_id: str = Field(min_length=1, max_length=128)
     session_id: str = Field(min_length=1, max_length=64)
     sender: str = Field(min_length=1, max_length=32)
@@ -289,7 +291,13 @@ class RunsResponse(StrictModel):
     runs: list[RunView]
 
 
+class DecisionNote(StrictModel):
+    source: Literal["model", "python", "rule"]
+    text: str = Field(min_length=1, max_length=240)
+
+
 class Event(StrictModel):
+    decision_note: DecisionNote | None = None
     seq: int
     type: str
     actor: str

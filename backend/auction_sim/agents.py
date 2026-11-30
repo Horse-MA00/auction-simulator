@@ -1,7 +1,6 @@
 """Programmed participants receive a filtered observation and return a message."""
 
 from dataclasses import dataclass
-from typing import Protocol
 from uuid import NAMESPACE_URL, uuid5
 
 from .mechanisms import mechanism_for
@@ -35,10 +34,6 @@ class Observation:
     leader_id: str | None = None
     public_history: tuple[tuple[str, int], ...] = ()
     control_action: str | None = None
-
-
-class Agent(Protocol):
-    def act(self, observation: Observation) -> Message: ...
 
 
 def observe(state: dict, actor: str) -> Observation:
@@ -89,22 +84,13 @@ def make_message(observation: Observation, kind: str, payload: dict) -> Message:
     )
 
 
-class FixedFractionBidder:
-    def act(self, observation: Observation) -> Message:
-        if observation.valuation is None or observation.budget is None:
-            raise ValueError("Bidder requires its own valuation and budget")
-        amount = observation.valuation * 4 // 5
-        if amount > observation.budget:
-            return make_message(observation, "abstain", {"reason": "insufficient_budget"})
-        return make_message(observation, "bid", {"amount": amount})
-
-
 class ScriptedBidder:
     """Select a bidder's programmed action using only its observation."""
 
     def act(self, obs: Observation) -> Message:
         if obs.valuation is None or obs.budget is None:
             raise ValueError("Bidder requires its own valuation and budget")
+        summary = f"Applied the {obs.strategy} strategy."
         if obs.mechanism == "xor_combinatorial":
             offers = [
                 {"item_ids": list(items), "amount": value * 4 // 5}
@@ -113,16 +99,27 @@ class ScriptedBidder:
             ]
             affordable = [offer for offer in offers if offer["amount"] <= obs.budget]
             if affordable:
-                return make_message(obs, "package_bids", {"bids": affordable})
-            return make_message(obs, "abstain", {"reason": "no_affordable_package"})
-        if obs.current_price is not None:
-            return self.open_action(obs, obs.valuation, obs.budget)
-        if obs.strategy == "fixed_80":
-            return FixedFractionBidder().act(obs)
-        amount = self.sealed_amount(obs, obs.valuation, obs.budget)
-        if amount is None:
-            return make_message(obs, "abstain", {"reason": "no_profitable_bid"})
-        return make_message(obs, "bid", {"amount": amount})
+                message = make_message(obs, "package_bids", {"bids": affordable})
+            else:
+                message = make_message(obs, "abstain", {"reason": "no_affordable_package"})
+        elif obs.current_price is not None:
+            message = self.open_action(obs, obs.valuation, obs.budget)
+        elif obs.strategy == "fixed_80":
+            amount = obs.valuation * 4 // 5
+            summary = f"80% of valuation {obs.valuation}, rounded down, is {amount}."
+            if amount > obs.budget:
+                summary += f" This exceeds the budget of {obs.budget}."
+                message = make_message(obs, "abstain", {"reason": "insufficient_budget"})
+            else:
+                message = make_message(obs, "bid", {"amount": amount})
+        else:
+            amount = self.sealed_amount(obs, obs.valuation, obs.budget)
+            if amount is None:
+                message = make_message(obs, "abstain", {"reason": "no_profitable_bid"})
+            else:
+                message = make_message(obs, "bid", {"amount": amount})
+        message._rule_summary = summary
+        return message
 
     @staticmethod
     def sealed_amount(obs: Observation, value: int, budget: int) -> int | None:

@@ -17,6 +17,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from backend.auction_sim.agents import make_message, observe
 from backend.auction_sim.comparison import TrialRequest, trial_config
+from backend.auction_sim.external_agents import SUMMARY_INSTRUCTION, brief_summary
 from backend.auction_sim.receiver import Receiver
 from backend.auction_sim.storage import Store
 from examples.sealed_strategy import Strategy
@@ -39,14 +40,19 @@ class PilotError(ValueError):
     """A safe diagnostic suitable for saving in an experiment record."""
 
 
-def messages(observation):
+def messages(observation, with_summary=False):
+    instructions = INSTRUCTIONS + "\n\n" + FORMAT
+    if with_summary:
+        instructions += (
+            ' Wrap that action in {"decision": ACTION, "summary": STRING}. ' + SUMMARY_INSTRUCTION
+        )
     return [
-        {"role": "system", "content": INSTRUCTIONS + "\n\n" + FORMAT},
+        {"role": "system", "content": instructions},
         {"role": "user", "content": json.dumps(observation, sort_keys=True)},
     ]
 
 
-def open_trial(receiver, arm, mechanism, index, seed):
+def open_trial(receiver, arm, mechanism, index, seed, with_summary=False):
     run_id = uuid5(NAMESPACE_URL, f"FPY/deepseek-pilot/{seed}/{index}/{mechanism}/{arm}")
     trial = TrialRequest(request_id=run_id, seed=seed, scenario_index=index, mechanism=mechanism)
     config = trial_config(trial, markdown=False)
@@ -67,7 +73,9 @@ def open_trial(receiver, arm, mechanism, index, seed):
         "valuations": {b.id: b.valuation for b in config.bidders},
         "valuation": obs.valuation,
         "observation": projected,
-        "prompt": messages(projected) if arm in ("deepseek", "offline_fixture") else None,
+        "prompt": messages(projected, with_summary)
+        if arm in ("deepseek", "offline_fixture")
+        else None,
         "status": "pending",
         "completed": False,
         "failure_reason": None,
@@ -82,6 +90,8 @@ def open_trial(receiver, arm, mechanism, index, seed):
         "revenue": None,
         "efficiency": None,
     }
+    if with_summary and arm == "deepseek":
+        row["decision_note"] = None
     return row, obs
 
 
@@ -128,7 +138,7 @@ def save(path, rows):
         os.close(directory)
 
 
-def prepare(receiver, path, fixture, seed):
+def prepare(receiver, path, fixture, seed, with_summary=False):
     rows, observations = {}, {}
     if path.exists():
         for line in path.read_text(encoding="utf-8").splitlines():
@@ -143,7 +153,7 @@ def prepare(receiver, path, fixture, seed):
     for index in range(10):
         for mechanism in MECHANISMS:
             for strategy in ("fixed_80", "python_best_response", arm):
-                template, obs = open_trial(receiver, strategy, mechanism, index, seed)
+                template, obs = open_trial(receiver, strategy, mechanism, index, seed, with_summary)
                 identity = template["run_id"]
                 row = rows.setdefault(identity, template)
                 observations[identity] = obs
@@ -292,7 +302,14 @@ def completion(target, headers, secrets, settings, row):
         content = choice["message"]["content"]
         if not isinstance(content, str) or len(content) > 16384:
             raise PilotError("Missing or oversized model action")
-        row["action"] = checked_json(content, secrets)
+        answer = checked_json(content, secrets)
+        if "decision_note" in row:
+            if not isinstance(answer, dict) or not isinstance(answer.get("decision"), dict):
+                raise PilotError("Missing decision in summary-mode response")
+            text = brief_summary(answer.get("summary"))
+            row["decision_note"] = {"source": "model", "text": text} if text else None
+            answer = answer["decision"]
+        row["action"] = answer
     except (
         TypeError,
         KeyError,
@@ -316,7 +333,7 @@ def token_counts(usage):
 
 
 def run(args, receiver, path, connection):
-    rows, observations = prepare(receiver, path, args.fixture, args.seed)
+    rows, observations = prepare(receiver, path, args.fixture, args.seed, args.decision_summary)
     if args.live:
         settings = connection[-1]
         for row in rows.values():
@@ -398,6 +415,11 @@ def main():
     mode.add_argument("--dry-run", action="store_true", help="Prepare programmed arms (default)")
     mode.add_argument("--fixture", action="store_true", help="Settle a separate offline test arm")
     mode.add_argument("--live", action="store_true", help="Send requests to the specified gateway")
+    parser.add_argument(
+        "--decision-summary",
+        action="store_true",
+        help="Request a one-sentence model explanation; use a separate ledger",
+    )
     parser.add_argument("--origin", help="Confirmed provider HTTPS origin")
     parser.add_argument("--path", default="/v1/chat/completions", help="Gateway endpoint path")
     parser.add_argument("--model", help="Provider-issued model ID")

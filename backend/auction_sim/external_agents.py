@@ -11,6 +11,19 @@ from pydantic_monty import Monty, MontyError
 from .agents import Observation
 from .models import AbstainPayload, BidPayload, EmptyPayload, PackageBidsPayload
 
+SUMMARY_INSTRUCTION = (
+    "Alongside the action, give one short sentence in summary (at most 240 characters) "
+    "naming the public rule or observation that supports your choice."
+)
+
+
+def brief_summary(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    text = " ".join(value.split())
+    return text if 0 < len(text) <= 240 and text.isprintable() else None
+
+
 SOURCE_BYTES = 32 * 1024
 DECISION_BYTES = 16 * 1024
 # A pool per invocation gives each uploaded program a fresh worker; bound concurrent workers.
@@ -130,7 +143,7 @@ def _schema(mechanism: str) -> dict:
         )
         for action in _ACTIONS.get(mechanism, ("bid", "abstain"))
     ]
-    return _object({"decision": {"anyOf": choices}})
+    return _object({"decision": {"anyOf": choices}, "summary": {"type": "string"}})
 
 
 def _openai_response(body: dict, api_key: str) -> dict:
@@ -181,7 +194,8 @@ def _llm_decision(
         "You are the bidder scheduled to act in an auction simulator. "
         f"{_RULES[mechanism]} Prices and budgets are integer credits. "
         "Ties follow the configured bidder order. Use your agent instructions and the supplied "
-        "observation to choose one legal action. Do not exceed your available budget."
+        "observation to choose one legal action. Do not exceed your available budget. "
+        + SUMMARY_INSTRUCTION
     )
     result = _openai_response(
         {
@@ -220,7 +234,14 @@ def _llm_decision(
                         texts.append(part["text"])
         if len(texts) != 1 or len(texts[0]) > DECISION_BYTES:
             raise AgentFailure("invalid", "Expected one structured OpenAI decision")
-        return json.loads(texts[0])["decision"]
+        answer = json.loads(texts[0])
+        decision = answer["decision"]
+        if not isinstance(decision, dict) or set(decision) != {"type", "payload"}:
+            raise AgentFailure("invalid", "Expected a structured bidder decision")
+        summary = brief_summary(answer.get("summary"))
+        if summary and api_key not in summary:
+            decision = {**decision, "summary": summary}
+        return decision
     except (TypeError, KeyError, json.JSONDecodeError, RecursionError):
         raise AgentFailure("invalid", "OpenAI returned an invalid decision") from None
 
@@ -252,6 +273,7 @@ def run_external(
             raise AgentFailure("invalid", "Python strategy returned an invalid decision") from None
     else:
         decision = _llm_decision(source, fields, api_key, model, usage)
+    summary = brief_summary(decision.pop("summary", None)) if isinstance(decision, dict) else None
     if not isinstance(decision, dict) or set(decision) != {"type", "payload"}:
         raise AgentFailure("invalid", "Return a decision with exactly type and payload")
     action = decision["type"]
@@ -262,4 +284,7 @@ def run_external(
         payload = validator.get(action, EmptyPayload).model_validate(decision["payload"])
     except ValidationError:
         raise AgentFailure("invalid", "Agent decision payload is invalid") from None
-    return {"type": action, "payload": payload.model_dump()}
+    result = {"type": action, "payload": payload.model_dump()}
+    if summary:
+        result["summary"] = summary
+    return result

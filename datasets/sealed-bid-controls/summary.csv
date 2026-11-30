@@ -1,0 +1,13 @@
+mechanism,arm,runs,mean_focal_utility,focal_win_rate_percent,mean_seller_revenue,utility_gain_vs_fixed_80,gain_95ci_low,gain_95ci_high
+first_price_sealed_bid,fixed_80,1002,71.209,31.637,899.079,0.000,0.000,0.000
+first_price_sealed_bid,equilibrium,1002,84.605,22.655,858.889,13.396,7.164,19.628
+first_price_sealed_bid,best_response,1002,85.346,22.854,858.921,14.138,7.934,20.341
+first_price_sealed_bid,all_equilibrium,1002,118.342,31.637,749.245,,,
+second_price_sealed_bid,fixed_80,1002,165.749,31.637,596.122,0.000,0.000,0.000
+second_price_sealed_bid,equilibrium,1002,178.655,43.912,636.869,12.906,10.295,15.517
+second_price_sealed_bid,best_response,1002,178.655,43.912,636.869,12.906,10.295,15.517
+second_price_sealed_bid,all_equilibrium,1002,118.168,31.637,745.650,,,
+all_pay_sealed_bid,fixed_80,1002,-225.881,31.637,1796.005,0.000,0.000,0.000
+all_pay_sealed_bid,equilibrium,1002,-116.863,8.982,1448.273,109.018,81.153,136.883
+all_pay_sealed_bid,best_response,1002,24.538,17.166,1421.941,250.419,227.663,273.175
+all_pay_sealed_bid,all_equilibrium,1002,122.146,31.637,740.250,,,

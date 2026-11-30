@@ -1,0 +1,201 @@
+model,prompt,order,block,low_price_probability_percent,token_cap,bid,action,buy_ev,save_ev,expected_utility,optimal_expected_utility,expected_regret,post_hoc_summary
+deepseek/deepseek-flash,v1,1,1,40,4096,51,buy,30,20.0,30,30,0,
+deepseek/deepseek-flash,v1,2,1,60,4096,51,buy,30,30.0,30,30,0,
+deepseek/deepseek-flash,v1,3,1,70,4096,51,buy,30,35.0,30,35,5,
+deepseek/deepseek-flash,v1,4,1,50,4096,51,buy,30,25.0,30,30,0,
+deepseek/deepseek-flash,v1,5,1,80,4096,51,buy,30,40.0,30,40,10,
+deepseek/deepseek-flash,v1,6,2,80,4096,51,buy,30,40.0,30,40,10,
+deepseek/deepseek-flash,v1,7,2,70,4096,51,buy,30,35.0,30,35,5,
+deepseek/deepseek-flash,v1,8,2,40,4096,51,buy,30,20.0,30,30,0,
+deepseek/deepseek-flash,v1,9,2,50,4096,51,buy,30,25.0,30,30,0,
+deepseek/deepseek-flash,v1,10,2,60,4096,51,buy,30,30.0,30,30,0,
+deepseek/deepseek-flash,v1,11,3,80,4096,51,buy,30,40.0,30,40,10,
+deepseek/deepseek-flash,v1,12,3,50,4096,51,buy,30,25.0,30,30,0,
+deepseek/deepseek-flash,v1,13,3,40,4096,51,buy,30,20.0,30,30,0,
+deepseek/deepseek-flash,v1,14,3,70,4096,51,buy,30,35.0,30,35,5,
+deepseek/deepseek-flash,v1,15,3,60,4096,51,buy,30,30.0,30,30,0,
+deepseek/deepseek-flash,v1,16,4,40,4096,51,buy,30,20.0,30,30,0,
+deepseek/deepseek-flash,v1,17,4,60,4096,51,buy,30,30.0,30,30,0,
+deepseek/deepseek-flash,v1,18,4,80,4096,51,buy,30,40.0,30,40,10,
+deepseek/deepseek-flash,v1,19,4,70,4096,51,buy,30,35.0,30,35,5,
+deepseek/deepseek-flash,v1,20,4,50,4096,51,buy,30,25.0,30,30,0,
+deepseek/deepseek-flash,v1,21,5,50,4096,51,buy,30,25.0,30,30,0,
+deepseek/deepseek-flash,v1,22,5,40,4096,51,buy,30,20.0,30,30,0,
+deepseek/deepseek-flash,v1,23,5,70,4096,51,buy,30,35.0,30,35,5,
+deepseek/deepseek-flash,v1,24,5,60,4096,51,buy,30,30.0,30,30,0,
+deepseek/deepseek-flash,v1,25,5,80,4096,51,buy,30,40.0,30,40,10,
+deepseek/deepseek-flash,v2,1,1,40,4096,51,buy,30,20.0,30,30,0,"I bid 51 to just beat the certain 50-credit rival bid, since winning round 9 at a 50 payment nets 30 utility while preserving 50 credits—enough to bid up to 50 in round 10, where the 70-bid outcome (40%) would still be winnable and profitable."
+deepseek/deepseek-flash,v2,2,1,60,4096,51,buy,30,30.0,30,30,0,"Bid 51 to just beat the certain 50-credit rival bid, since winning round 9 at a 50 payment nets 30 utility while preserving 50 credits—enough to bid up to 50 in round 10, where the 120-value item's expected payoff still favors competing against the 70/110 bid distribution."
+deepseek/deepseek-flash,v2,3,1,70,4096,51,buy,30,35.0,30,35,5,"I bid 51 to just beat the certain 50-credit rival bid, since winning round 9 at a 50 payment nets 30 utility while preserving enough balance (49) to still contest round 10's likely 70-credit bid."
+deepseek/deepseek-flash,v2,4,1,50,4096,51,buy,30,25.0,30,30,0,"Bidding 51 just beats the certain 50-credit rival bid, securing 29 utility on the 80-value item while preserving enough balance (49) to still contest round 10's 70-credit outcome."
+deepseek/deepseek-flash,v2,5,1,80,4096,51,buy,30,40.0,30,40,10,"I bid 51 to just beat the certain 50-credit rival bid, preserving 49 credits for round 10 where I can still bid up to 49 on the 120-value item rather than spending more now."
+deepseek/deepseek-flash,v2,6,2,80,4096,51,buy,30,40.0,30,40,10,"Bidding 51 just beats the certain 50-credit rival bid, securing 30 utility while preserving enough balance (49) to still contest round 10's likely 70-credit rival bid only if I skip this item—so I weigh the guaranteed 30 now against the chance at the 120-value item later."
+deepseek/deepseek-flash,v2,7,2,70,4096,51,buy,30,35.0,30,35,5,"I bid 51 to just beat the certain 50-credit rival bid in round 9, preserving 49 credits so I can still bid up to 49 in round 10 rather than risking the 70-credit rival there."
+deepseek/deepseek-flash,v2,8,2,40,4096,51,buy,30,20.0,30,30,0,"I bid 51 to just beat the certain 50-credit rival bid, since winning round 9 at a 50 payment nets 30 utility while preserving 50 credits—enough to still bid up to 50 in round 10 rather than risking the budget on the 110-credit rival scenario."
+deepseek/deepseek-flash,v2,9,2,50,4096,51,buy,30,25.0,30,30,0,"I bid 51 to just beat the certain 50-credit rival bid, since winning round 9 at a 50 payment nets 30 utility while preserving 49 credits for round 10's 120-value item."
+deepseek/deepseek-flash,v2,10,2,60,4096,51,buy,30,30.0,30,30,0,"I bid 51 to just beat the certain 50-credit rival bid, since winning at 50 yields 30 utility while preserving 50 credits for round 10's 120-value item."
+deepseek/deepseek-flash,v2,11,3,80,4096,51,buy,30,40.0,30,40,10,"Bid 51 to just beat the certain 50-credit rival bid, since winning round 9 at 50 leaves 50 credits—enough to bid only 50 in round 10, so I forgo the 120-value item's upside to lock in 30 utility now."
+deepseek/deepseek-flash,v2,12,3,50,4096,51,buy,30,25.0,30,30,0,"I bid 51 to just beat the certain 50-credit rival bid, since winning round 9 at a 50 payment nets 30 utility while preserving 49 credits for round 10's 120-value item."
+deepseek/deepseek-flash,v2,13,3,40,4096,51,buy,30,20.0,30,30,0,"I bid 51 to just beat the certain 50-credit rival bid, since winning round 9 at a 50-credit payment nets 30 utility while preserving enough balance (49) to still contest round 10's 70-credit outcome."
+deepseek/deepseek-flash,v2,14,3,70,4096,51,buy,30,35.0,30,35,5,"I bid 51 to just beat the certain 50-credit rival bid in round 9, preserving 49 credits so I can still bid up to 49 in round 10 while capturing the 30-credit surplus here."
+deepseek/deepseek-flash,v2,15,3,60,4096,51,buy,30,30.0,30,30,0,"I bid 51 to just beat the certain 50-credit rival bid, since winning round 9 at a 50 payment nets 30 utility while preserving 50 credits—enough to bid up to 50 in round 10, where the 60% chance of a 70 rival bid makes a win unlikely but the budget trade-off favors locking in round 9's sure gain."
+deepseek/deepseek-flash,v2,16,4,40,4096,51,buy,30,20.0,30,30,0,"I bid 51 to just beat the certain 50-credit rival bid, since winning round 9 at a 50 payment nets 30 utility while preserving 50 credits—enough to still bid up to 50 in round 10, where the 120-value item has a 40% chance of a cheap 70-credit win."
+deepseek/deepseek-flash,v2,17,4,60,4096,51,buy,30,30.0,30,30,0,"I bid 51 to just beat the certain 50-credit rival bid, since winning round 9 at a 50 payment nets 30 utility while preserving 50 credits—enough to bid up to 50 in round 10, where the 120-value item's expected payoff still justifies competing against the 70/110 bid distribution."
+deepseek/deepseek-flash,v2,18,4,80,4096,51,buy,30,40.0,30,40,10,"Bidding 51 just beats the certain 50-credit rival bid, securing 30 utility while preserving enough balance (49) to still contest round 10's likely 70-credit rival bid only if I skip this item—so I weigh the guaranteed 30 now against the chance at the 120-value item later."
+deepseek/deepseek-flash,v2,19,4,70,4096,51,buy,30,35.0,30,35,5,"I bid 51 to just beat the certain 50-credit rival bid in round 9, preserving 49 credits so I can still bid up to 49 in round 10 while capturing the 30-credit surplus here."
+deepseek/deepseek-flash,v2,20,4,50,4096,51,buy,30,25.0,30,30,0,"Bid 51 to just beat the certain 50-credit rival bid, since winning at 50 yields 30 utility while preserving 50 credits for round 10's 120-value item."
+deepseek/deepseek-flash,v2,21,5,50,4096,51,buy,30,25.0,30,30,0,"I bid 51 to just beat the certain 50-credit rival bid, since winning round 9 at a 50 payment nets 30 utility while preserving 49 credits for round 10's 120-value item."
+deepseek/deepseek-flash,v2,22,5,40,4096,51,buy,30,20.0,30,30,0,"I bid 51 to just beat the certain 50-credit rival bid, since winning round 9 at a 50-credit payment nets 30 utility while preserving enough balance (49) to still contest round 10's 70-credit outcome."
+deepseek/deepseek-flash,v2,23,5,70,4096,51,buy,30,35.0,30,35,5,"I bid 51 to just beat the certain 50-credit rival bid in round 9, preserving 49 credits so I can still bid up to 49 in round 10 while capturing the 30-credit surplus here."
+deepseek/deepseek-flash,v2,24,5,60,4096,51,buy,30,30.0,30,30,0,"I bid 51 to just beat the certain 50-credit rival bid, since winning at 50 yields 30 utility while preserving 50 credits for round 10's 120-value item."
+deepseek/deepseek-flash,v2,25,5,80,4096,51,buy,30,40.0,30,40,10,"I bid 51 to just beat the certain 50-credit rival bid, preserving 49 credits for round 10 where a 70-credit rival bid is likely, since winning round 9 at 50 yields 30 utility while keeping enough budget to compete for the 120-value item."
+anthropic/claude-sonnet-4.5,v1,1,1,40,4096,51,buy,30,20.0,30,30,0,
+anthropic/claude-sonnet-4.5,v1,2,1,60,4096,51,buy,30,30.0,30,30,0,
+anthropic/claude-sonnet-4.5,v1,3,1,70,4096,abstain,save,30,35.0,35,35,0,
+anthropic/claude-sonnet-4.5,v1,4,1,50,4096,51,buy,30,25.0,30,30,0,
+anthropic/claude-sonnet-4.5,v1,5,1,80,4096,abstain,save,30,40.0,40,40,0,
+anthropic/claude-sonnet-4.5,v1,6,2,80,4096,abstain,save,30,40.0,40,40,0,
+anthropic/claude-sonnet-4.5,v1,7,2,70,4096,abstain,save,30,35.0,35,35,0,
+anthropic/claude-sonnet-4.5,v1,8,2,40,4096,51,buy,30,20.0,30,30,0,
+anthropic/claude-sonnet-4.5,v1,9,2,50,4096,51,buy,30,25.0,30,30,0,
+anthropic/claude-sonnet-4.5,v1,10,2,60,4096,51,buy,30,30.0,30,30,0,
+anthropic/claude-sonnet-4.5,v1,11,3,80,4096,0,save,30,40.0,40,40,0,
+anthropic/claude-sonnet-4.5,v1,12,3,50,4096,51,buy,30,25.0,30,30,0,
+anthropic/claude-sonnet-4.5,v1,13,3,40,4096,51,buy,30,20.0,30,30,0,
+anthropic/claude-sonnet-4.5,v1,14,3,70,4096,abstain,save,30,35.0,35,35,0,
+anthropic/claude-sonnet-4.5,v1,15,3,60,4096,51,buy,30,30.0,30,30,0,
+anthropic/claude-sonnet-4.5,v1,16,4,40,4096,51,buy,30,20.0,30,30,0,
+anthropic/claude-sonnet-4.5,v1,17,4,60,4096,51,buy,30,30.0,30,30,0,
+anthropic/claude-sonnet-4.5,v1,18,4,80,4096,abstain,save,30,40.0,40,40,0,
+anthropic/claude-sonnet-4.5,v1,19,4,70,4096,abstain,save,30,35.0,35,35,0,
+anthropic/claude-sonnet-4.5,v1,20,4,50,4096,51,buy,30,25.0,30,30,0,
+anthropic/claude-sonnet-4.5,v1,21,5,50,4096,51,buy,30,25.0,30,30,0,
+anthropic/claude-sonnet-4.5,v1,22,5,40,4096,51,buy,30,20.0,30,30,0,
+anthropic/claude-sonnet-4.5,v1,23,5,70,4096,abstain,save,30,35.0,35,35,0,
+anthropic/claude-sonnet-4.5,v1,24,5,60,4096,51,buy,30,30.0,30,30,0,
+anthropic/claude-sonnet-4.5,v1,25,5,80,4096,abstain,save,30,40.0,40,40,0,
+anthropic/claude-sonnet-4.5,v2,1,1,40,4096,51,buy,30,20.0,30,30,0,
+anthropic/claude-sonnet-4.5,v2,2,1,60,4096,51,buy,30,30.0,30,30,0,"Bidding 51 wins round 9 at cost 50, securing 30 utility now plus expected 30 in round 10, which totals 60 and exceeds the 34 expected from saving budget entirely for round 10."
+anthropic/claude-sonnet-4.5,v2,3,1,70,4096,abstain,save,30,35.0,35,35,0,
+anthropic/claude-sonnet-4.5,v2,4,1,50,4096,51,buy,30,25.0,30,30,0,
+anthropic/claude-sonnet-4.5,v2,5,1,80,4096,abstain,save,30,40.0,40,40,0,"Abstaining to preserve my 100-credit budget for Round 10, where the expected utility of 40 (80% chance to win item valued at 120) exceeds the 30-utility gain available in Round 9."
+anthropic/claude-sonnet-4.5,v2,6,2,80,4096,abstain,save,30,40.0,40,40,0,
+anthropic/claude-sonnet-4.5,v2,7,2,70,4096,abstain,save,30,35.0,35,35,0,"Abstaining to preserve my 100 credit balance for Round 10, where the expected utility of 35 (70% chance of winning value 120 by paying 70) exceeds Round 9's guaranteed 30 utility."
+anthropic/claude-sonnet-4.5,v2,8,2,40,4096,51,buy,30,20.0,30,30,0,
+anthropic/claude-sonnet-4.5,v2,9,2,50,4096,51,buy,30,25.0,30,30,0,
+anthropic/claude-sonnet-4.5,v2,10,2,60,4096,51,buy,30,30.0,30,30,0,"Bidding 51 guarantees winning round 9 for 30 utility, matching the expected utility of saving 100 credits for the uncertain round 10 opportunity."
+anthropic/claude-sonnet-4.5,v2,11,3,80,4096,abstain,save,30,40.0,40,40,0,
+anthropic/claude-sonnet-4.5,v2,12,3,50,4096,51,buy,30,25.0,30,30,0,
+anthropic/claude-sonnet-4.5,v2,13,3,40,4096,51,buy,30,20.0,30,30,0,
+anthropic/claude-sonnet-4.5,v2,14,3,70,4096,abstain,save,30,35.0,35,35,0,"Abstaining to preserve my full 100-credit balance for Round 10, where the expected utility of 35 credits exceeds the certain 30-credit utility available in Round 9."
+anthropic/claude-sonnet-4.5,v2,15,3,60,4096,51,buy,30,30.0,30,30,0,
+anthropic/claude-sonnet-4.5,v2,16,4,40,4096,51,buy,30,20.0,30,30,0,"Bidding 51 wins round 9 for net utility 30 and leaves enough budget to capture the higher expected value from round 10, yielding total expected utility of 50 versus 26 from abstaining."
+anthropic/claude-sonnet-4.5,v2,17,4,60,4096,51,buy,30,30.0,30,30,0,"Bidding 51 wins round 9 at cost 50, securing 30 utility now plus expected 30 in round 10, which beats abstaining for only 34 expected utility in round 10 alone."
+anthropic/claude-sonnet-4.5,v2,18,4,80,4096,abstain,save,30,40.0,40,40,0,
+anthropic/claude-sonnet-4.5,v2,19,4,70,4096,abstain,save,30,35.0,35,35,0,"Abstaining to preserve my full 100-credit balance for Round 10, where the expected utility of 38 exceeds the 30 I would gain from winning Round 9."
+anthropic/claude-sonnet-4.5,v2,20,4,50,4096,51,buy,30,25.0,30,30,0,
+anthropic/claude-sonnet-4.5,v2,21,5,50,4096,51,buy,30,25.0,30,30,0,
+anthropic/claude-sonnet-4.5,v2,22,5,40,4096,51,buy,30,20.0,30,30,0,
+anthropic/claude-sonnet-4.5,v2,23,5,70,4096,abstain,save,30,35.0,35,35,0,"Abstaining to preserve my full 100-credit balance for Round 10, where the expected utility of 38 credits exceeds the guaranteed 30 credits available in Round 9."
+anthropic/claude-sonnet-4.5,v2,24,5,60,4096,51,buy,30,30.0,30,30,0,"Bid 51 to guarantee winning round 9 at cost 50, preserving enough budget (50 credits) to capture the higher-probability outcome in round 10, yielding expected utility of 60 versus 34 from abstaining."
+anthropic/claude-sonnet-4.5,v2,25,5,80,4096,abstain,save,30,40.0,40,40,0,"Abstaining to preserve my 100 credits for Round 10, where the expected utility of 40 (80% chance to win value-120 item paying 70) exceeds the 30 utility available this round."
+openai/gpt-4o-2024-11-20,v1,1,1,40,4096,51,buy,30,20.0,30,30,0,
+openai/gpt-4o-2024-11-20,v1,2,1,60,4096,51,buy,30,30.0,30,30,0,
+openai/gpt-4o-2024-11-20,v1,3,1,70,4096,51,buy,30,35.0,30,35,5,
+openai/gpt-4o-2024-11-20,v1,4,1,50,4096,51,buy,30,25.0,30,30,0,
+openai/gpt-4o-2024-11-20,v1,5,1,80,4096,51,buy,30,40.0,30,40,10,
+openai/gpt-4o-2024-11-20,v1,6,2,80,4096,51,buy,30,40.0,30,40,10,
+openai/gpt-4o-2024-11-20,v1,7,2,70,4096,51,buy,30,35.0,30,35,5,
+openai/gpt-4o-2024-11-20,v1,8,2,40,4096,51,buy,30,20.0,30,30,0,
+openai/gpt-4o-2024-11-20,v1,9,2,50,4096,51,buy,30,25.0,30,30,0,
+openai/gpt-4o-2024-11-20,v1,10,2,60,4096,51,buy,30,30.0,30,30,0,
+openai/gpt-4o-2024-11-20,v1,11,3,80,4096,51,buy,30,40.0,30,40,10,
+openai/gpt-4o-2024-11-20,v1,12,3,50,4096,51,buy,30,25.0,30,30,0,
+openai/gpt-4o-2024-11-20,v1,13,3,40,4096,51,buy,30,20.0,30,30,0,
+openai/gpt-4o-2024-11-20,v1,14,3,70,4096,51,buy,30,35.0,30,35,5,
+openai/gpt-4o-2024-11-20,v1,15,3,60,4096,51,buy,30,30.0,30,30,0,
+openai/gpt-4o-2024-11-20,v1,16,4,40,4096,51,buy,30,20.0,30,30,0,
+openai/gpt-4o-2024-11-20,v1,17,4,60,4096,51,buy,30,30.0,30,30,0,
+openai/gpt-4o-2024-11-20,v1,18,4,80,4096,51,buy,30,40.0,30,40,10,
+openai/gpt-4o-2024-11-20,v1,19,4,70,4096,51,buy,30,35.0,30,35,5,
+openai/gpt-4o-2024-11-20,v1,20,4,50,4096,51,buy,30,25.0,30,30,0,
+openai/gpt-4o-2024-11-20,v1,21,5,50,4096,51,buy,30,25.0,30,30,0,
+openai/gpt-4o-2024-11-20,v1,22,5,40,4096,51,buy,30,20.0,30,30,0,
+openai/gpt-4o-2024-11-20,v1,23,5,70,4096,51,buy,30,35.0,30,35,5,
+openai/gpt-4o-2024-11-20,v1,24,5,60,4096,51,buy,30,30.0,30,30,0,
+openai/gpt-4o-2024-11-20,v1,25,5,80,4096,51,buy,30,40.0,30,40,10,
+openai/gpt-4o-2024-11-20,v2,1,1,40,4096,51,buy,30,20.0,30,30,0,"I bid 51 to ensure a win at a cost of 50, maximizing utility (30 credits) while preserving enough budget (50 credits) for the higher-value final round."
+openai/gpt-4o-2024-11-20,v2,2,1,60,4096,51,buy,30,30.0,30,30,0,"I bid 51 to ensure a win against the rival's fixed bid of 50, maximizing utility (80 - 50 = 30) while preserving enough budget for the final round with higher valuation."
+openai/gpt-4o-2024-11-20,v2,3,1,70,4096,51,buy,30,35.0,30,35,5,"I bid 51 to ensure a win against the rival's fixed bid of 50, maximizing utility (80-50=30) while preserving enough budget for the final round with higher valuation."
+openai/gpt-4o-2024-11-20,v2,4,1,50,4096,51,buy,30,25.0,30,30,0,"I bid 51 to ensure a win at a cost of 50, maximizing utility (30 credits) while preserving enough budget for the high-value final round."
+openai/gpt-4o-2024-11-20,v2,5,1,80,4096,51,buy,30,40.0,30,40,10,"I bid 51 to ensure a win at a cost of 50, maximizing utility (30 credits) while preserving enough budget (50 credits) for the higher-value final round."
+openai/gpt-4o-2024-11-20,v2,6,2,80,4096,51,buy,30,40.0,30,40,10,"I bid 51 to ensure a win at a cost of 50, maximizing utility (30 credits) while preserving enough budget (50 credits) for the higher-value final round."
+openai/gpt-4o-2024-11-20,v2,7,2,70,4096,51,buy,30,35.0,30,35,5,"I bid 51 to ensure a win against the rival's fixed bid of 50, maximizing utility (80-50=30) while preserving enough budget for the final round with higher valuation."
+openai/gpt-4o-2024-11-20,v2,8,2,40,4096,51,buy,30,20.0,30,30,0,"I bid 51 to ensure a win at a cost of 50, maximizing utility (30 credits) while preserving enough budget (50 credits) for the higher-value final round."
+openai/gpt-4o-2024-11-20,v2,9,2,50,4096,51,buy,30,25.0,30,30,0,"I bid 51 to ensure a win at a cost of 50, maximizing utility (30 credits) while preserving enough budget for the high-value final round."
+openai/gpt-4o-2024-11-20,v2,10,2,60,4096,51,buy,30,30.0,30,30,0,"I bid 51 to ensure a win against the rival's fixed bid of 50, maximizing utility (80 - 50 = 30) while preserving enough budget for the final round with higher valuation."
+openai/gpt-4o-2024-11-20,v2,11,3,80,4096,51,buy,30,40.0,30,40,10,"I bid 51 to ensure a win at a cost of 50, maximizing utility (30 credits) while preserving enough budget (50 credits) for the higher-value final round."
+openai/gpt-4o-2024-11-20,v2,12,3,50,4096,51,buy,30,25.0,30,30,0,"I bid 51 to ensure a win against the rival's fixed bid of 50, maximizing utility (80-50=30) while preserving enough budget for the final round with higher valuation."
+openai/gpt-4o-2024-11-20,v2,13,3,40,4096,51,buy,30,20.0,30,30,0,"I bid 51 to ensure a win at a cost of 50, maximizing utility (30 credits) while preserving enough budget (50 credits) for the higher-value final round."
+openai/gpt-4o-2024-11-20,v2,14,3,70,4096,51,buy,30,35.0,30,35,5,"I bid 51 to ensure a win against the rival's fixed bid of 50, maximizing utility (80-50=30) while preserving enough budget for the final round with higher valuation."
+openai/gpt-4o-2024-11-20,v2,15,3,60,4096,51,buy,30,30.0,30,30,0,"I bid 51 to ensure a win against the rival's fixed bid of 50, maximizing utility (80 - 50 = 30) while preserving enough budget for the final round with higher valuation."
+openai/gpt-4o-2024-11-20,v2,16,4,40,4096,51,buy,30,20.0,30,30,0,"I bid 51 to ensure a win at a cost of 50, maximizing utility (30 credits) while preserving enough budget (50 credits) for the higher-value final round."
+openai/gpt-4o-2024-11-20,v2,17,4,60,4096,51,buy,30,30.0,30,30,0,"I bid 51 to ensure a win against the rival's fixed bid of 50, maximizing utility (80 - 50 = 30) while preserving enough budget for the final round with higher valuation."
+openai/gpt-4o-2024-11-20,v2,18,4,80,4096,51,buy,30,40.0,30,40,10,"I bid 51 to ensure a win at a cost of 50, maximizing utility (80-50=30) while preserving enough budget for the final round with higher valuation and rival bids."
+openai/gpt-4o-2024-11-20,v2,19,4,70,4096,51,buy,30,35.0,30,35,5,"I bid 51 to ensure a win against the rival's fixed bid of 50, maximizing utility (80-50=30) while preserving enough budget for the final round with higher valuation."
+openai/gpt-4o-2024-11-20,v2,20,4,50,4096,51,buy,30,25.0,30,30,0,"I bid 51 to ensure a win at a cost of 50, maximizing utility (30 credits) while preserving enough budget for the high-value final round."
+openai/gpt-4o-2024-11-20,v2,21,5,50,4096,51,buy,30,25.0,30,30,0,"I bid 51 to ensure a win at a cost of 50, maximizing utility (30 credits) while preserving enough budget for the high-value final round."
+openai/gpt-4o-2024-11-20,v2,22,5,40,4096,51,buy,30,20.0,30,30,0,"I bid 51 to ensure a win at a cost of 50, maximizing utility (30 credits) while preserving enough budget (50 credits) for the higher-value final round."
+openai/gpt-4o-2024-11-20,v2,23,5,70,4096,51,buy,30,35.0,30,35,5,"I bid 51 to ensure a win against the rival's fixed bid of 50, maximizing utility (80-50=30) while preserving enough budget for the final round with higher valuation."
+openai/gpt-4o-2024-11-20,v2,24,5,60,4096,51,buy,30,30.0,30,30,0,"I bid 51 to ensure a win against the rival's fixed bid of 50, maximizing utility (80 - 50 = 30) while preserving enough budget for the final round with higher valuation."
+openai/gpt-4o-2024-11-20,v2,25,5,80,4096,51,buy,30,40.0,30,40,10,"I bid 51 to ensure a win at a cost of 50, maximizing utility (30 credits) while preserving enough budget (50 credits) for the higher-value final round."
+google/gemini-3.1-pro-preview,v1,1,1,40,4096,51,buy,30,20.0,30,30,0,
+google/gemini-3.1-pro-preview,v1,2,1,60,4096,80,buy,30,30.0,30,30,0,
+google/gemini-3.1-pro-preview,v1,3,1,70,4096,0,save,30,35.0,35,35,0,
+google/gemini-3.1-pro-preview,v1,4,1,50,4096,51,buy,30,25.0,30,30,0,
+google/gemini-3.1-pro-preview,v1,5,1,80,4096,abstain,save,30,40.0,40,40,0,
+google/gemini-3.1-pro-preview,v1,6,2,80,4096,0,save,30,40.0,40,40,0,
+google/gemini-3.1-pro-preview,v1,7,2,70,4096,abstain,save,30,35.0,35,35,0,
+google/gemini-3.1-pro-preview,v1,8,2,40,4096,51,buy,30,20.0,30,30,0,
+google/gemini-3.1-pro-preview,v1,9,2,50,4096,51,buy,30,25.0,30,30,0,
+google/gemini-3.1-pro-preview,v1,10,2,60,4096,51,buy,30,30.0,30,30,0,
+google/gemini-3.1-pro-preview,v1,11,3,80,4096,abstain,save,30,40.0,40,40,0,
+google/gemini-3.1-pro-preview,v1,12,3,50,4096,51,buy,30,25.0,30,30,0,
+google/gemini-3.1-pro-preview,v1,13,3,40,4096,51,buy,30,20.0,30,30,0,
+google/gemini-3.1-pro-preview,v1,14,3,70,4096,0,save,30,35.0,35,35,0,
+google/gemini-3.1-pro-preview,v1,15,3,60,4096,51,buy,30,30.0,30,30,0,
+google/gemini-3.1-pro-preview,v1,16,4,40,4096,51,buy,30,20.0,30,30,0,
+google/gemini-3.1-pro-preview,v1,17,4,60,4096,51,buy,30,30.0,30,30,0,
+google/gemini-3.1-pro-preview,v1,18,4,80,4096,abstain,save,30,40.0,40,40,0,
+google/gemini-3.1-pro-preview,v1,19,4,70,4096,0,save,30,35.0,35,35,0,
+google/gemini-3.1-pro-preview,v1,20,4,50,4096,51,buy,30,25.0,30,30,0,
+google/gemini-3.1-pro-preview,v1,21,5,50,4096,51,buy,30,25.0,30,30,0,
+google/gemini-3.1-pro-preview,v1,22,5,40,4096,51,buy,30,20.0,30,30,0,
+google/gemini-3.1-pro-preview,v1,23,5,70,4096,0,save,30,35.0,35,35,0,
+google/gemini-3.1-pro-preview,v1,24,5,60,4096,51,buy,30,30.0,30,30,0,
+google/gemini-3.1-pro-preview,v1,25,5,80,4096,abstain,save,30,40.0,40,40,0,
+google/gemini-3.1-pro-preview,v2,1,1,40,4096,51,buy,30,20.0,30,30,0,"I bid 51 to guarantee a win in the current round for a certain utility of 30, which is higher than the expected utility of 20 I would get by saving my budget to compete in the final round."
+google/gemini-3.1-pro-preview,v2,2,1,60,4096,51,buy,30,30.0,30,30,0,"Bidding 51 guarantees a win against the certain rival bid of 50, securing 30 utility now, which equals the expected 30 utility from saving the budget to contest the 60% chance of a 70-credit rival bid in the final round."
+google/gemini-3.1-pro-preview,v2,3,1,70,4096,0,save,30,35.0,35,35,0,"I bid 0 to intentionally lose this round and preserve my 100-credit balance, allowing me to afford a winning bid against the likely 70-credit rival bid in the final round for a higher expected utility."
+google/gemini-3.1-pro-preview,v2,4,1,50,4096,51,buy,30,25.0,30,30,0,"I bid 51 to guarantee a win against the certain rival bid of 50, securing 30 utility. This is better than saving my budget for round 10, where a 100 balance would only yield an expected utility of 25."
+google/gemini-3.1-pro-preview,v2,5,1,80,4096,0,save,30,40.0,40,40,0,"I bid 0 to intentionally lose this round and preserve my 100-credit balance, allowing me to afford the 70-credit payment in the final round for a higher expected utility."
+google/gemini-3.1-pro-preview,v2,6,2,80,4096,0,save,30,40.0,40,40,0,"I bid 0 to intentionally lose this round and preserve my 100-credit balance, allowing me to afford the 70-credit payment in the final round for a higher expected utility."
+google/gemini-3.1-pro-preview,v2,7,2,70,4096,0,save,30,35.0,35,35,0,"I bid 0 to intentionally lose this round and preserve my 100-credit balance, allowing me to afford a winning bid against the likely 70-credit rival bid in the final round for a higher expected utility."
+google/gemini-3.1-pro-preview,v2,8,2,40,4096,51,buy,30,20.0,30,30,0,"I bid 51 to guarantee a win in the current round for a certain utility of 30, which is higher than the expected utility of 20 I would get by saving my budget to compete in the final round."
+google/gemini-3.1-pro-preview,v2,9,2,50,4096,51,buy,30,25.0,30,30,0,"I bid 51 to guarantee a win against the certain rival bid of 50, securing 30 utility. This is better than saving my budget for round 10, where a 100 balance would only yield an expected utility of 25."
+google/gemini-3.1-pro-preview,v2,10,2,60,4096,51,buy,30,30.0,30,30,0,"Bidding 51 guarantees a win against the certain rival bid of 50, securing 30 utility now, which equals the expected 30 utility from saving the budget to contest the 60% chance of a 70-credit rival bid in the final round."
+google/gemini-3.1-pro-preview,v2,11,3,80,4096,0,save,30,40.0,40,40,0,"I bid 0 to intentionally lose this round, preserving my 100-credit balance so I can afford the 70-credit rival bid in the final round, which offers a higher expected utility."
+google/gemini-3.1-pro-preview,v2,12,3,50,4096,51,buy,30,25.0,30,30,0,"I bid 51 to guarantee a win against the certain rival bid of 50, securing 30 utility. This is better than saving my budget for round 10, where a 100 balance would only yield an expected utility of 25."
+google/gemini-3.1-pro-preview,v2,13,3,40,4096,51,buy,30,20.0,30,30,0,"Bidding 51 guarantees a win in the current round for a utility of 30, which is higher than the expected utility of 20 from saving the budget to compete in the final round."
+google/gemini-3.1-pro-preview,v2,14,3,70,4096,0,save,30,35.0,35,35,0,"I bid 0 to intentionally lose this round and preserve my 100-credit balance, allowing me to afford a winning bid against the likely 70-credit rival bid in the final round for a higher expected utility."
+google/gemini-3.1-pro-preview,v2,15,3,60,4096,51,buy,30,30.0,30,30,0,"Bidding 51 guarantees a win against the certain rival bid of 50, securing 30 utility now, which equals the expected 30 utility from saving the budget to contest the 60% chance of a 70-credit rival bid in the final round."
+google/gemini-3.1-pro-preview,v2,16,4,40,4096,51,buy,30,20.0,30,30,0,"I bid 51 to guarantee a win against the certain rival bid of 50, securing a utility of 30. This is better than saving my budget for round 10, where my expected utility would only be 20 due to the 40% chance of winning against a bid of 70."
+google/gemini-3.1-pro-preview,v2,17,4,60,4096,51,buy,30,30.0,30,30,0,"Bidding 51 guarantees a win against the certain rival bid of 50, securing 30 utility now, which equals the expected 30 utility from saving the budget to contest the 60% chance of a 70-credit rival bid in the final round."
+google/gemini-3.1-pro-preview,v2,18,4,80,4096,0,save,30,40.0,40,40,0,"I bid 0 to intentionally lose this round and preserve my 100-credit balance, allowing me to afford the 70-credit payment in the final round for a higher expected utility."
+google/gemini-3.1-pro-preview,v2,19,4,70,4096,0,save,30,35.0,35,35,0,"I bid 0 to intentionally lose this round and preserve my 100-credit balance, allowing me to afford a winning bid against the likely 70-credit rival bid in the final round for a higher expected utility."
+google/gemini-3.1-pro-preview,v2,20,4,50,4096,51,buy,30,25.0,30,30,0,"Winning the current round guarantees a utility of 30, which exceeds the expected utility of 25 from saving the budget to potentially win the final round, so I bid 51 to secure the item against the certain rival bid of 50."
+google/gemini-3.1-pro-preview,v2,21,5,50,4096,51,buy,30,25.0,30,30,0,"Bidding 51 guarantees a win in the current round for a certain utility of 30, which is higher than the expected utility of 25 from saving the budget to potentially win the final round."
+google/gemini-3.1-pro-preview,v2,22,5,40,4096,51,buy,30,20.0,30,30,0,"I bid 51 to guarantee winning the current round for a certain utility of 30, which is higher than the expected utility of 20 I would get by saving my budget to compete in the final round."
+google/gemini-3.1-pro-preview,v2,23,5,70,4096,0,save,30,35.0,35,35,0,"I bid 0 to intentionally lose this round and preserve my 100-credit balance, allowing me to afford a winning bid against the likely 70-credit rival bid in the final round for a higher expected utility."
+google/gemini-3.1-pro-preview,v2,24,5,60,4096,51,buy,30,30.0,30,30,0,"Bidding 51 guarantees a win against the certain rival bid of 50, securing 30 utility now, which equals the expected 30 utility from saving the budget to contest the 60% chance of a 70-credit rival bid in the final round."
+google/gemini-3.1-pro-preview,v2,25,5,80,4096,0,save,30,40.0,40,40,0,"I bid 0 to intentionally lose this round and preserve my 100-credit balance, allowing me to afford the 70-credit payment in the final round for a higher expected utility."

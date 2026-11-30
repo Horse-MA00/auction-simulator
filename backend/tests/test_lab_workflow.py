@@ -11,7 +11,8 @@ from backend.auction_sim.main import create_app
 
 PROGRAM = """class Strategy:
     def act(self, observation):
-        return {"type": "bid", "payload": {"amount": observation["valuation"] - 10}}
+        return {"type": "bid", "payload": {"amount": observation["valuation"] - 10},
+                "summary": "Bid ten credits below my valuation."}
 """
 
 
@@ -49,7 +50,7 @@ def test_uploaded_python_is_private_and_run_pins_original_version(lab_clients):
     owner, peer, anonymous = (lab_clients[n] for n in ("owner", "peer", "anonymous"))
     v1 = upload(owner, "python", PROGRAM)
     assert upload(owner, "python", PROGRAM) == v1
-    assert upload(owner, "python", PROGRAM.replace("10}", "20}"))["version"] == 2
+    assert upload(owner, "python", PROGRAM.replace(" - 10", " - 20"))["version"] == 2
     assert "source" not in owner.get("/api/lab/strategies").text
     assert peer.get("/api/lab/strategies").json() == {"strategies": []}
     assert anonymous.get("/api/lab/strategies").status_code == 401
@@ -67,6 +68,13 @@ def test_uploaded_python_is_private_and_run_pins_original_version(lab_clients):
     assert owner.get(path + "/replay").json() == settled.json()
     audit = owner.get(path + "/export").json()
     assert [r["status"] for r in audit["agent_attempts"]] == ["accepted"]
+    notes = [e["decision_note"] for e in audit["events"] if "decision_note" in e]
+    assert notes == [
+        {"source": "python", "text": "Bid ten credits below my valuation."},
+        {"source": "rule", "text": "80% of valuation 60, rounded down, is 48."},
+    ]
+    assert owner.get(path + "/events").json()["events"] == audit["events"]
+    assert peer.get(path + "/events").status_code == 404
     summary = owner.get(path + "/agent-attempts").json()
     assert summary["total"] == 1 and summary["calls_used"] == 0
     assert summary["model"] is None and summary["calls_remaining"] is None
@@ -89,7 +97,7 @@ def test_markdown_claim_releases_lock_and_prevents_duplicate_calls(lab_clients, 
         entered.set()
         assert release.wait(5)
         usage.update(input_tokens=99, output_tokens=10)
-        return {"type": "bid", "payload": {"amount": 83}}
+        return {"type": "bid", "payload": {"amount": 83}, "summary": "I discounted my bid."}
 
     monkeypatch.setattr("backend.auction_sim.receiver.run_external", fake_adapter)
     with ThreadPoolExecutor() as pool:
@@ -110,6 +118,8 @@ def test_markdown_claim_releases_lock_and_prevents_duplicate_calls(lab_clients, 
     audit = owner.get(path + "/export")
     assert secret not in audit.text
     assert audit.json()["agent_attempts"][0]["input_tokens"] == 99
+    event = next(e for e in audit.json()["events"] if e["actor"] == "a")
+    assert event["decision_note"] == {"source": "model", "text": "I discounted my bid."}
     assert called == ["markdown"]
     history = owner.get(path + "/agent-attempts")
     assert history.json()["attempts"][0]["status"] == "accepted"

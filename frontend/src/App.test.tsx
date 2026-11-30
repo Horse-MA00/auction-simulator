@@ -370,6 +370,29 @@ describe('administrator workbench', () => {
     expect(screen.getByText('720')).toBeInTheDocument();
   });
 
+  it('shows a recorded model explanation alongside its event', async () => {
+    const route = runRoutes(settled);
+    mockFetch((url) =>
+      url.endsWith('/events')
+        ? respond({
+            events: [
+              {
+                ...events[2],
+                type: 'bid_submitted',
+                actor: 'bidder_1',
+                payload: { amount: 800 },
+                decision_note: { source: 'model', text: 'I chose 800 credits.' },
+              },
+            ],
+          })
+        : route(url),
+    );
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: /GPU time allocation/ }));
+    expect(await screen.findByText('Model explanation')).toBeInTheDocument();
+    expect(screen.getByText(/I chose 800 credits/)).toBeInTheDocument();
+  });
+
   it('replays historical state without leaking the final allocation', async () => {
     mockFetch(runRoutes(settled));
     render(<App />);

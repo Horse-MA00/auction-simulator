@@ -78,7 +78,16 @@ def make_trace(group, ledger_hash):
         },
         "arms": {
             arm: {
-                key: row[key] for key in ("run_id", "status", "failure_reason", "action", "result")
+                key: row[key]
+                for key in (
+                    "run_id",
+                    "status",
+                    "failure_reason",
+                    "action",
+                    "result",
+                    "decision_note",
+                )
+                if key in row
             }
             for arm in ARMS
             if (row := group.get(arm))

@@ -71,6 +71,15 @@ Table(
     UniqueConstraint("owner_id", "kind", "name", "version"),
 )
 Table(
+    "sequential_runs",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("owner_id", Text, ForeignKey("users.id"), nullable=False),
+    Column("state", Text, nullable=False),
+    Column("claim_id", Text),
+    Column("claimed_at", BigInteger),
+)
+Table(
     "agent_attempts",
     metadata,
     Column("id", Text, primary_key=True),
@@ -220,6 +229,7 @@ class Store:
         payload: dict,
         visibility: str = "public",
         message_id: str | None = None,
+        decision_note: dict | None = None,
     ) -> dict:
         recorded_event = {
             "seq": state["event_count"] + 1 if state else 1,
@@ -231,6 +241,8 @@ class Store:
             "message_id": message_id,
             "created_at": timestamp(),
         }
+        if decision_note is not None:
+            recorded_event["decision_note"] = decision_note
         updated = reduce_event(state, recorded_event)
         conn.execute(
             "INSERT INTO events(run_id, seq, data) VALUES (?, ?, ?)",

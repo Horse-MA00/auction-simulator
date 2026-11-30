@@ -6,7 +6,7 @@ from dataclasses import asdict
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.auction_sim.agents import observe
+from backend.auction_sim.agents import ScriptedBidder, make_message, observe
 from backend.auction_sim.main import create_app
 from backend.auction_sim.models import RunConfig
 
@@ -147,6 +147,26 @@ def test_agent_observation_contains_only_own_private_information(receiver, run):
     assert own["valuation"] == 90 and own["budget"] == 50
     assert "bids" not in own and "bidders" not in own and "responded" not in own
     assert "alice" not in str(own)
+
+
+def test_rule_notes_follow_the_strategy_that_generated_each_bid(client, receiver, run):
+    class ExperimentBidder(ScriptedBidder):
+        def act(self, observation):
+            if observation.actor == "alice":
+                return make_message(observation, "bid", {"amount": 1})
+            return super().act(observation)
+
+    receiver.bidder = ExperimentBidder()
+    base = f"/api/runs/{run['id']}"
+    assert client.post(base + "/execute").json()["bids"] == {"alice": 1}
+    events = client.get(base + "/export").json()["events"]
+    custom = next(event for event in events if event["actor"] == "alice")
+    assert "decision_note" not in custom
+    builtin = next(event for event in events if event["actor"] == "bob")
+    assert builtin["decision_note"] == {
+        "source": "rule",
+        "text": "80% of valuation 90, rounded down, is 72. This exceeds the budget of 50.",
+    }
 
 
 def test_failed_event_write_rolls_back_snapshot(receiver, run, monkeypatch):

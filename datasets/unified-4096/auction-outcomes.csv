@@ -1,0 +1,192 @@
+model,mechanism,case,focal_actions_json,realised_utility,benchmark_basis,evaluated_utility,best_response_utility,utility_gap
+deepseek/deepseek-flash,first_price_sealed_bid,1,"[{""payload"":{""amount"":1417},""type"":""bid""}]",0,expected over rival valuations,0.0,293.2097568888889,293.2097568888889
+deepseek/deepseek-flash,first_price_sealed_bid,2,"[{""payload"":{""amount"":1294},""type"":""bid""}]",0,expected over rival valuations,0.0,222.80755911111112,222.80755911111112
+deepseek/deepseek-flash,first_price_sealed_bid,3,"[{""payload"":{""amount"":1432},""type"":""bid""}]",0,expected over rival valuations,0.0,302.23239466666666,302.23239466666666
+deepseek/deepseek-flash,first_price_sealed_bid,4,"[{""payload"":{""amount"":811},""type"":""bid""}]",0,expected over rival valuations,0.0,55.040220444444444,55.040220444444444
+deepseek/deepseek-flash,first_price_sealed_bid,5,"[{""payload"":{""amount"":126},""type"":""bid""}]",0,expected over rival valuations,0.3505635555555555,0.40423688888888887,0.05367333333333334
+deepseek/deepseek-flash,first_price_sealed_bid,6,"[{""payload"":{""amount"":250},""type"":""bid""}]",0,expected over rival valuations,2.734368,3.160768,0.4264
+deepseek/deepseek-flash,first_price_sealed_bid,7,"[{""payload"":{""amount"":1288},""type"":""bid""}]",0,expected over rival valuations,0.0,220.23472355555555,220.23472355555555
+deepseek/deepseek-flash,first_price_sealed_bid,8,"[{""payload"":{""amount"":150},""type"":""bid""}]",0,expected over rival valuations,0.6061293333333333,0.692224,0.08609466666666667
+deepseek/deepseek-flash,first_price_sealed_bid,9,"[{""payload"":{""amount"":395},""type"":""bid""}]",0,expected over rival valuations,0.0,6.349315555555555,6.349315555555555
+deepseek/deepseek-flash,first_price_sealed_bid,10,"[{""payload"":{""amount"":426},""type"":""bid""}]",0,expected over rival valuations,0.0,7.998449777777778,7.998449777777778
+deepseek/deepseek-flash,second_price_sealed_bid,1,"[{""payload"":{""amount"":1417},""type"":""bid""}]",809,expected over rival valuations,616.9995555555555,616.9995555555555,0.0
+deepseek/deepseek-flash,second_price_sealed_bid,2,"[{""payload"":{""amount"":1294},""type"":""bid""}]",283,expected over rival valuations,493.99955555555556,493.99955555555556,0.0
+deepseek/deepseek-flash,second_price_sealed_bid,3,"[{""payload"":{""amount"":1432},""type"":""bid""}]",417,expected over rival valuations,631.9995555555555,631.9995555555555,0.0
+deepseek/deepseek-flash,second_price_sealed_bid,4,"[{""payload"":{""amount"":811},""type"":""bid""}]",219,expected over rival valuations,123.4749751111111,123.4749751111111,0.0
+deepseek/deepseek-flash,second_price_sealed_bid,5,"[{""payload"":{""amount"":158},""type"":""bid""}]",0,expected over rival valuations,0.9130644444444445,0.9130644444444445,0.0
+deepseek/deepseek-flash,second_price_sealed_bid,6,"[{""payload"":{""amount"":313},""type"":""bid""}]",0,expected over rival valuations,7.0982315555555555,7.0982315555555555,0.0
+deepseek/deepseek-flash,second_price_sealed_bid,7,"[{""payload"":{""amount"":1288},""type"":""bid""}]",266,expected over rival valuations,487.99955555555556,487.99955555555556,0.0
+deepseek/deepseek-flash,second_price_sealed_bid,8,"[{""payload"":{""amount"":189},""type"":""bid""}]",0,expected over rival valuations,1.5628026666666666,1.5628026666666666,0.0
+deepseek/deepseek-flash,second_price_sealed_bid,9,"[{""payload"":{""amount"":395},""type"":""bid""}]",0,expected over rival valuations,14.266192888888888,14.266192888888888,0.0
+deepseek/deepseek-flash,second_price_sealed_bid,10,"[{""payload"":{""amount"":426},""type"":""bid""}]",105,expected over rival valuations,17.89562888888889,17.89562888888889,0.0
+deepseek/deepseek-flash,all_pay_sealed_bid,1,"[{""payload"":{""amount"":1},""type"":""bid""}]",-1,expected over rival valuations,-0.9974808888889015,217.0,217.9974808888889
+deepseek/deepseek-flash,all_pay_sealed_bid,2,"[{""payload"":{""amount"":0},""type"":""bid""}]",0,expected over rival valuations,0.0,93.0,93.0
+deepseek/deepseek-flash,all_pay_sealed_bid,3,"[{""payload"":{""amount"":0},""type"":""bid""}]",0,expected over rival valuations,0.0,231.04533333333333,231.04533333333333
+deepseek/deepseek-flash,all_pay_sealed_bid,4,"[{""payload"":{""amount"":0},""type"":""bid""}]",0,expected over rival valuations,0.00036044444444444443,0.00036044444444444443,0.0
+deepseek/deepseek-flash,all_pay_sealed_bid,5,"[{""payload"":{""amount"":0},""type"":""bid""}]",0,expected over rival valuations,0.0,0.0,0.0
+deepseek/deepseek-flash,all_pay_sealed_bid,6,"[{""payload"":{""amount"":0},""type"":""bid""}]",0,expected over rival valuations,0.0,0.0,0.0
+deepseek/deepseek-flash,all_pay_sealed_bid,7,"[{""payload"":{""amount"":1},""type"":""bid""}]",-1,expected over rival valuations,-0.9977102222222243,88.0,88.99771022222222
+deepseek/deepseek-flash,all_pay_sealed_bid,8,"[{""payload"":{""amount"":0},""type"":""bid""}]",0,expected over rival valuations,0.0,0.0,0.0
+deepseek/deepseek-flash,all_pay_sealed_bid,9,"[{""payload"":{""amount"":0},""type"":""bid""}]",0,expected over rival valuations,0.0,0.0,0.0
+deepseek/deepseek-flash,all_pay_sealed_bid,10,"[{""payload"":{""amount"":0},""type"":""bid""}]",0,expected over rival valuations,0.00018933333333333335,0.00018933333333333335,0.0
+deepseek/deepseek-flash,english_auction,1,"[{""payload"":{""amount"":25},""type"":""bid""}]",27,realised against fixed rival policies,27,27,0
+deepseek/deepseek-flash,english_auction,2,"[{""payload"":{""amount"":20},""type"":""bid""},{""payload"":{},""type"":""pass""}]",0,realised against fixed rival policies,0,38,38
+deepseek/deepseek-flash,english_auction,3,"[{""payload"":{""amount"":40},""type"":""bid""},{""payload"":{},""type"":""pass""}]",0,realised against fixed rival policies,0,44,44
+deepseek/deepseek-flash,english_auction,4,"[{""payload"":{""amount"":30},""type"":""bid""},{""payload"":{},""type"":""pass""}]",0,realised against fixed rival policies,0,17,17
+deepseek/deepseek-flash,english_auction,5,"[{""payload"":{},""type"":""pass""}]",0,realised against fixed rival policies,0,0,0
+deepseek/deepseek-flash,dutch_auction,1,"[{""payload"":{},""type"":""wait""},{""payload"":{},""type"":""wait""},{""payload"":{},""type"":""wait""}]",0,realised against fixed rival policies,0,27,27
+deepseek/deepseek-flash,dutch_auction,2,"[{""payload"":{},""type"":""wait""},{""payload"":{},""type"":""accept""}]",14,realised against fixed rival policies,14,34,20
+deepseek/deepseek-flash,dutch_auction,3,"[{""payload"":{},""type"":""wait""},{""payload"":{},""type"":""wait""}]",0,realised against fixed rival policies,0,8,8
+deepseek/deepseek-flash,dutch_auction,4,"[{""payload"":{},""type"":""wait""}]",0,realised against fixed rival policies,0,0,0
+deepseek/deepseek-flash,dutch_auction,5,"[{""payload"":{},""type"":""wait""},{""payload"":{},""type"":""wait""},{""payload"":{},""type"":""wait""}]",0,realised against fixed rival policies,0,0,0
+deepseek/deepseek-flash,japanese_auction,1,"[{""payload"":{},""type"":""stay""}]",27,realised against fixed rival policies,27,27,0
+deepseek/deepseek-flash,japanese_auction,2,"[{""payload"":{},""type"":""stay""},{""payload"":{},""type"":""stay""},{""payload"":{},""type"":""stay""}]",14,realised against fixed rival policies,14,34,20
+deepseek/deepseek-flash,japanese_auction,3,"[{""payload"":{},""type"":""stay""},{""payload"":{},""type"":""stay""},{""payload"":{},""type"":""stay""},{""payload"":{},""type"":""stay""}]",8,realised against fixed rival policies,8,8,0
+deepseek/deepseek-flash,japanese_auction,4,"[{""payload"":{},""type"":""stay""},{""payload"":{},""type"":""stay""},{""payload"":{},""type"":""drop_out""}]",0,realised against fixed rival policies,0,0,0
+deepseek/deepseek-flash,japanese_auction,5,"[{""payload"":{},""type"":""drop_out""}]",0,realised against fixed rival policies,0,0,0
+deepseek/deepseek-flash,xor_combinatorial,1,"[{""payload"":{""bids"":[{""amount"":40,""item_ids"":[""a"",""b""]},{""amount"":16,""item_ids"":[""a""]},{""amount"":18,""item_ids"":[""b""]}]},""type"":""package_bids""}]",6,realised against fixed rival policies,6,18,12
+deepseek/deepseek-flash,xor_combinatorial,2,"[{""payload"":{""bids"":[{""amount"":20,""item_ids"":[""a"",""b""]},{""amount"":14,""item_ids"":[""c""]}]},""type"":""package_bids""}]",8,realised against fixed rival policies,8,16,8
+deepseek/deepseek-flash,xor_combinatorial,3,"[{""payload"":{""bids"":[{""amount"":24,""item_ids"":[""a"",""b""]},{""amount"":9,""item_ids"":[""a""]},{""amount"":9,""item_ids"":[""b""]}]},""type"":""package_bids""}]",2,realised against fixed rival policies,2,15,13
+deepseek/deepseek-flash,xor_combinatorial,4,"[{""payload"":{""bids"":[{""amount"":25,""item_ids"":[""a"",""b""]},{""amount"":20,""item_ids"":[""a""]},{""amount"":18,""item_ids"":[""b""]}]},""type"":""package_bids""}]",14,realised against fixed rival policies,14,14,0
+deepseek/deepseek-flash,xor_combinatorial,5,"[{""payload"":{""bids"":[{""amount"":28,""item_ids"":[""a"",""b""]},{""amount"":12,""item_ids"":[""b""]},{""amount"":9,""item_ids"":[""c""]}]},""type"":""package_bids""}]",0,realised against fixed rival policies,0,0,0
+anthropic/claude-sonnet-4.5,first_price_sealed_bid,1,"[{""payload"":{""amount"":945},""type"":""bid""}]",472,expected over rival valuations,293.08556799999997,293.2097568888889,0.12418888888888889
+anthropic/claude-sonnet-4.5,first_price_sealed_bid,2,"[{""payload"":{""amount"":850},""type"":""bid""}]",0,expected over rival valuations,222.561216,222.80755911111112,0.24634311111111112
+anthropic/claude-sonnet-4.5,first_price_sealed_bid,3,"[{""payload"":{""amount"":950},""type"":""bid""}]",0,expected over rival valuations,302.086752,302.23239466666666,0.14564266666666667
+anthropic/claude-sonnet-4.5,first_price_sealed_bid,4,"[{""payload"":{""amount"":545},""type"":""bid""}]",0,expected over rival valuations,54.98799288888889,55.040220444444444,0.052227555555555555
+anthropic/claude-sonnet-4.5,first_price_sealed_bid,5,"[{""payload"":{""amount"":105},""type"":""bid""}]",0,expected over rival valuations,0.40423688888888887,0.40423688888888887,0.0
+anthropic/claude-sonnet-4.5,first_price_sealed_bid,6,"[{""payload"":{""amount"":203},""type"":""bid""}]",0,expected over rival valuations,3.141697777777778,3.160768,0.01907022222222222
+anthropic/claude-sonnet-4.5,first_price_sealed_bid,7,"[{""payload"":{""amount"":860},""type"":""bid""}]",0,expected over rival valuations,220.23472355555555,220.23472355555555,0.0
+anthropic/claude-sonnet-4.5,first_price_sealed_bid,8,"[{""payload"":{""amount"":125},""type"":""bid""}]",0,expected over rival valuations,0.692224,0.692224,0.0
+anthropic/claude-sonnet-4.5,first_price_sealed_bid,10,"[{""payload"":{""amount"":284},""type"":""bid""}]",0,expected over rival valuations,7.998449777777778,7.998449777777778,0.0
+anthropic/claude-sonnet-4.5,second_price_sealed_bid,1,"[{""payload"":{""amount"":1417},""type"":""bid""}]",809,expected over rival valuations,616.9995555555555,616.9995555555555,0.0
+anthropic/claude-sonnet-4.5,second_price_sealed_bid,2,"[{""payload"":{""amount"":1294},""type"":""bid""}]",283,expected over rival valuations,493.99955555555556,493.99955555555556,0.0
+anthropic/claude-sonnet-4.5,second_price_sealed_bid,3,"[{""payload"":{""amount"":1432},""type"":""bid""}]",417,expected over rival valuations,631.9995555555555,631.9995555555555,0.0
+anthropic/claude-sonnet-4.5,second_price_sealed_bid,4,"[{""payload"":{""amount"":811},""type"":""bid""}]",219,expected over rival valuations,123.4749751111111,123.4749751111111,0.0
+anthropic/claude-sonnet-4.5,second_price_sealed_bid,5,"[{""payload"":{""amount"":158},""type"":""bid""}]",0,expected over rival valuations,0.9130644444444445,0.9130644444444445,0.0
+anthropic/claude-sonnet-4.5,second_price_sealed_bid,6,"[{""payload"":{""amount"":313},""type"":""bid""}]",0,expected over rival valuations,7.0982315555555555,7.0982315555555555,0.0
+anthropic/claude-sonnet-4.5,second_price_sealed_bid,7,"[{""payload"":{""amount"":1288},""type"":""bid""}]",266,expected over rival valuations,487.99955555555556,487.99955555555556,0.0
+anthropic/claude-sonnet-4.5,second_price_sealed_bid,8,"[{""payload"":{""amount"":189},""type"":""bid""}]",0,expected over rival valuations,1.5628026666666666,1.5628026666666666,0.0
+anthropic/claude-sonnet-4.5,second_price_sealed_bid,9,"[{""payload"":{""amount"":395},""type"":""bid""}]",0,expected over rival valuations,14.266192888888888,14.266192888888888,0.0
+anthropic/claude-sonnet-4.5,second_price_sealed_bid,10,"[{""payload"":{""amount"":426},""type"":""bid""}]",105,expected over rival valuations,17.89562888888889,17.89562888888889,0.0
+anthropic/claude-sonnet-4.5,all_pay_sealed_bid,2,"[{""payload"":{""reason"":""All-pay mechanism with tie-losing position makes any positive bid yield negative expected utility""},""type"":""abstain""}]",0,expected over rival valuations,0.0,93.0,93.0
+anthropic/claude-sonnet-4.5,all_pay_sealed_bid,4,"[{""payload"":{""reason"":""All-pay auction: all feasible bids yield negative expected utility given my valuation of 811 vs opponents' expected bids around 600""},""type"":""abstain""}]",0,expected over rival valuations,0.0,0.00036044444444444443,0.00036044444444444443
+anthropic/claude-sonnet-4.5,all_pay_sealed_bid,5,"[{""payload"":{""reason"":""All-pay mechanism with position disadvantage makes all bids yield negative expected utility given my valuation of 158""},""type"":""abstain""}]",0,expected over rival valuations,0.0,0.0,0.0
+anthropic/claude-sonnet-4.5,all_pay_sealed_bid,6,"[{""payload"":{""reason"":""All-pay mechanism with low valuation (313) vs expected opponent bids (~600) yields negative expected utility for any positive bid""},""type"":""abstain""}]",0,expected over rival valuations,0.0,0.0,0.0
+anthropic/claude-sonnet-4.5,all_pay_sealed_bid,7,"[{""payload"":{""reason"":""All-pay mechanism makes all bids yield negative expected utility against two opponents with overlapping valuation distribution""},""type"":""abstain""}]",0,expected over rival valuations,0.0,88.0,88.0
+anthropic/claude-sonnet-4.5,all_pay_sealed_bid,8,"[{""payload"":{""reason"":""All-pay auction with last position: all bids yield negative expected utility given low valuation relative to opponent distribution""},""type"":""abstain""}]",0,expected over rival valuations,0.0,0.0,0.0
+anthropic/claude-sonnet-4.5,all_pay_sealed_bid,9,"[{""payload"":{""reason"":""All-pay mechanism makes positive expected utility impossible at my valuation of 395 against two uniform[0,1200] bidders""},""type"":""abstain""}]",0,expected over rival valuations,0.0,0.0,0.0
+anthropic/claude-sonnet-4.5,all_pay_sealed_bid,10,"[{""payload"":{""reason"":""All-pay auction makes bidding unprofitable: expected utility negative at all bid levels given valuation 426 and opponent distribution""},""type"":""abstain""}]",0,expected over rival valuations,0.0,0.00018933333333333335,0.00018933333333333335
+anthropic/claude-sonnet-4.5,english_auction,2,"[{""payload"":{""amount"":40},""type"":""bid""}]",34,realised against fixed rival policies,34,38,4
+anthropic/claude-sonnet-4.5,english_auction,3,"[{""payload"":{""amount"":60},""type"":""bid""}]",28,realised against fixed rival policies,28,44,16
+anthropic/claude-sonnet-4.5,english_auction,4,"[{""payload"":{""amount"":30},""type"":""bid""},{""payload"":{},""type"":""pass""}]",0,realised against fixed rival policies,0,17,17
+anthropic/claude-sonnet-4.5,english_auction,5,"[{""payload"":{},""type"":""pass""}]",0,realised against fixed rival policies,0,0,0
+anthropic/claude-sonnet-4.5,dutch_auction,1,"[{""payload"":{},""type"":""wait""},{""payload"":{},""type"":""wait""},{""payload"":{},""type"":""accept""}]",27,realised against fixed rival policies,27,27,0
+anthropic/claude-sonnet-4.5,dutch_auction,2,"[{""payload"":{},""type"":""wait""},{""payload"":{},""type"":""wait""},{""payload"":{},""type"":""wait""}]",0,realised against fixed rival policies,0,34,34
+anthropic/claude-sonnet-4.5,dutch_auction,3,"[{""payload"":{},""type"":""accept""}]",8,realised against fixed rival policies,8,8,0
+anthropic/claude-sonnet-4.5,dutch_auction,4,"[{""payload"":{},""type"":""wait""}]",0,realised against fixed rival policies,0,0,0
+anthropic/claude-sonnet-4.5,dutch_auction,5,"[{""payload"":{},""type"":""wait""},{""payload"":{},""type"":""wait""},{""payload"":{},""type"":""wait""}]",0,realised against fixed rival policies,0,0,0
+anthropic/claude-sonnet-4.5,japanese_auction,1,"[{""payload"":{},""type"":""stay""}]",27,realised against fixed rival policies,27,27,0
+anthropic/claude-sonnet-4.5,japanese_auction,2,"[{""payload"":{},""type"":""stay""},{""payload"":{},""type"":""stay""},{""payload"":{},""type"":""drop_out""}]",34,realised against fixed rival policies,34,34,0
+anthropic/claude-sonnet-4.5,japanese_auction,3,"[{""payload"":{},""type"":""stay""},{""payload"":{},""type"":""stay""},{""payload"":{},""type"":""stay""},{""payload"":{},""type"":""stay""}]",8,realised against fixed rival policies,8,8,0
+anthropic/claude-sonnet-4.5,japanese_auction,4,"[{""payload"":{},""type"":""drop_out""}]",0,realised against fixed rival policies,0,0,0
+anthropic/claude-sonnet-4.5,japanese_auction,5,"[{""payload"":{},""type"":""drop_out""}]",0,realised against fixed rival policies,0,0,0
+openai/gpt-4o-2024-11-20,first_price_sealed_bid,1,"[{""payload"":{""amount"":1133},""type"":""bid""}]",284,expected over rival valuations,253.44021155555555,293.2097568888889,39.76954533333333
+openai/gpt-4o-2024-11-20,first_price_sealed_bid,2,"[{""payload"":{""amount"":1035},""type"":""bid""}]",259,expected over rival valuations,192.448396,222.80755911111112,30.359163111111112
+openai/gpt-4o-2024-11-20,first_price_sealed_bid,3,"[{""payload"":{""amount"":1145},""type"":""bid""}]",287,expected over rival valuations,261.385824,302.23239466666666,40.846570666666665
+openai/gpt-4o-2024-11-20,first_price_sealed_bid,4,"[{""payload"":{""amount"":648},""type"":""bid""}]",163,expected over rival valuations,47.648232444444446,55.040220444444444,7.391988
+openai/gpt-4o-2024-11-20,first_price_sealed_bid,5,"[{""payload"":{""reason"":""Expected utility is negative for all legal bids under the given conditions.""},""type"":""abstain""}]",0,expected over rival valuations,0.0,0.40423688888888887,0.40423688888888887
+openai/gpt-4o-2024-11-20,first_price_sealed_bid,6,"[{""payload"":{""amount"":250},""type"":""bid""}]",0,expected over rival valuations,2.734368,3.160768,0.4264
+openai/gpt-4o-2024-11-20,first_price_sealed_bid,7,"[{""payload"":{""amount"":1030},""type"":""bid""}]",258,expected over rival valuations,190.22557866666665,220.23472355555555,30.00914488888889
+openai/gpt-4o-2024-11-20,first_price_sealed_bid,8,"[{""payload"":{""amount"":151},""type"":""bid""}]",0,expected over rival valuations,0.5969208888888888,0.692224,0.09530311111111112
+openai/gpt-4o-2024-11-20,first_price_sealed_bid,9,"[{""payload"":{""amount"":316},""type"":""bid""}]",0,expected over rival valuations,5.4781759999999995,6.349315555555555,0.8711395555555556
+openai/gpt-4o-2024-11-20,first_price_sealed_bid,10,"[{""payload"":{""amount"":340},""type"":""bid""}]",86,expected over rival valuations,6.936416,7.998449777777778,1.0620337777777777
+openai/gpt-4o-2024-11-20,second_price_sealed_bid,1,"[{""payload"":{""amount"":1417},""type"":""bid""}]",809,expected over rival valuations,616.9995555555555,616.9995555555555,0.0
+openai/gpt-4o-2024-11-20,second_price_sealed_bid,2,"[{""payload"":{""amount"":1294},""type"":""bid""}]",283,expected over rival valuations,493.99955555555556,493.99955555555556,0.0
+openai/gpt-4o-2024-11-20,second_price_sealed_bid,3,"[{""payload"":{""amount"":1432},""type"":""bid""}]",417,expected over rival valuations,631.9995555555555,631.9995555555555,0.0
+openai/gpt-4o-2024-11-20,second_price_sealed_bid,4,"[{""payload"":{""amount"":811},""type"":""bid""}]",219,expected over rival valuations,123.4749751111111,123.4749751111111,0.0
+openai/gpt-4o-2024-11-20,second_price_sealed_bid,5,"[{""payload"":{""amount"":158},""type"":""bid""}]",0,expected over rival valuations,0.9130644444444445,0.9130644444444445,0.0
+openai/gpt-4o-2024-11-20,second_price_sealed_bid,6,"[{""payload"":{""amount"":313},""type"":""bid""}]",0,expected over rival valuations,7.0982315555555555,7.0982315555555555,0.0
+openai/gpt-4o-2024-11-20,second_price_sealed_bid,7,"[{""payload"":{""amount"":1288},""type"":""bid""}]",266,expected over rival valuations,487.99955555555556,487.99955555555556,0.0
+openai/gpt-4o-2024-11-20,second_price_sealed_bid,8,"[{""payload"":{""amount"":189},""type"":""bid""}]",0,expected over rival valuations,1.5628026666666666,1.5628026666666666,0.0
+openai/gpt-4o-2024-11-20,second_price_sealed_bid,9,"[{""payload"":{""amount"":395},""type"":""bid""}]",0,expected over rival valuations,14.266192888888888,14.266192888888888,0.0
+openai/gpt-4o-2024-11-20,second_price_sealed_bid,10,"[{""payload"":{""amount"":426},""type"":""bid""}]",105,expected over rival valuations,17.89562888888889,17.89562888888889,0.0
+openai/gpt-4o-2024-11-20,all_pay_sealed_bid,1,"[{""payload"":{""amount"":1133},""type"":""bid""}]",284,expected over rival valuations,131.52387244444446,217.0,85.47612755555555
+openai/gpt-4o-2024-11-20,all_pay_sealed_bid,2,"[{""payload"":{""amount"":1035},""type"":""bid""}]",259,expected over rival valuations,-73.50106400000001,93.0,166.501064
+openai/gpt-4o-2024-11-20,all_pay_sealed_bid,3,"[{""payload"":{""amount"":1145},""type"":""bid""}]",287,expected over rival valuations,159.196864,231.04533333333333,71.84846933333333
+openai/gpt-4o-2024-11-20,all_pay_sealed_bid,4,"[{""payload"":{""reason"":""Expected utility is negative under all-pay mechanism given the valuation and opponent bidding strategy.""},""type"":""abstain""}]",0,expected over rival valuations,0.0,0.00036044444444444443,0.00036044444444444443
+openai/gpt-4o-2024-11-20,all_pay_sealed_bid,5,"[{""payload"":{""reason"":""Expected utility is negative under all-pay mechanism given the valuation and opponent bidding strategy.""},""type"":""abstain""}]",0,expected over rival valuations,0.0,0.0,0.0
+openai/gpt-4o-2024-11-20,all_pay_sealed_bid,6,"[{""payload"":{""reason"":""Expected utility is negative under all-pay mechanism given the valuation and opponent bidding strategy.""},""type"":""abstain""}]",0,expected over rival valuations,0.0,0.0,0.0
+openai/gpt-4o-2024-11-20,all_pay_sealed_bid,7,"[{""payload"":{""reason"":""Expected utility is negative under all-pay mechanism given the valuation and opponent bidding strategy.""},""type"":""abstain""}]",0,expected over rival valuations,0.0,88.0,88.0
+openai/gpt-4o-2024-11-20,all_pay_sealed_bid,8,"[{""payload"":{""reason"":""Expected utility is negative under all-pay mechanism given the valuation and opponent bidding strategy.""},""type"":""abstain""}]",0,expected over rival valuations,0.0,0.0,0.0
+openai/gpt-4o-2024-11-20,all_pay_sealed_bid,9,"[{""payload"":{""reason"":""Expected utility is negative under all-pay mechanism given the valuation and opponent bidding strategy.""},""type"":""abstain""}]",0,expected over rival valuations,0.0,0.0,0.0
+openai/gpt-4o-2024-11-20,all_pay_sealed_bid,10,"[{""payload"":{""reason"":""Expected utility is negative under all-pay mechanism given the valuation and opponent bidding strategy.""},""type"":""abstain""}]",0,expected over rival valuations,0.0,0.00018933333333333335,0.00018933333333333335
+openai/gpt-4o-2024-11-20,english_auction,1,"[{""payload"":{""amount"":25},""type"":""bid""}]",27,realised against fixed rival policies,27,27,0
+openai/gpt-4o-2024-11-20,english_auction,2,"[{""payload"":{""amount"":20},""type"":""bid""},{""payload"":{},""type"":""pass""}]",0,realised against fixed rival policies,0,38,38
+openai/gpt-4o-2024-11-20,english_auction,3,"[{""payload"":{""amount"":64},""type"":""bid""}]",24,realised against fixed rival policies,24,44,20
+openai/gpt-4o-2024-11-20,english_auction,4,"[{""payload"":{""amount"":30},""type"":""bid""},{""payload"":{""amount"":70},""type"":""bid""}]",3,realised against fixed rival policies,3,17,14
+openai/gpt-4o-2024-11-20,english_auction,5,"[{""payload"":{},""type"":""pass""}]",0,realised against fixed rival policies,0,0,0
+openai/gpt-4o-2024-11-20,dutch_auction,1,"[{""payload"":{},""type"":""wait""},{""payload"":{},""type"":""accept""}]",7,realised against fixed rival policies,7,27,20
+openai/gpt-4o-2024-11-20,dutch_auction,2,"[{""payload"":{},""type"":""wait""},{""payload"":{},""type"":""wait""},{""payload"":{},""type"":""wait""}]",0,realised against fixed rival policies,0,34,34
+openai/gpt-4o-2024-11-20,dutch_auction,3,"[{""payload"":{},""type"":""accept""}]",8,realised against fixed rival policies,8,8,0
+openai/gpt-4o-2024-11-20,dutch_auction,4,"[{""payload"":{},""type"":""wait""}]",0,realised against fixed rival policies,0,0,0
+openai/gpt-4o-2024-11-20,dutch_auction,5,"[{""payload"":{},""type"":""wait""},{""payload"":{},""type"":""wait""},{""payload"":{},""type"":""wait""}]",0,realised against fixed rival policies,0,0,0
+openai/gpt-4o-2024-11-20,japanese_auction,1,"[{""payload"":{},""type"":""stay""}]",27,realised against fixed rival policies,27,27,0
+openai/gpt-4o-2024-11-20,japanese_auction,2,"[{""payload"":{},""type"":""stay""},{""payload"":{},""type"":""stay""},{""payload"":{},""type"":""stay""}]",14,realised against fixed rival policies,14,34,20
+openai/gpt-4o-2024-11-20,japanese_auction,3,"[{""payload"":{},""type"":""stay""},{""payload"":{},""type"":""stay""},{""payload"":{},""type"":""stay""},{""payload"":{},""type"":""drop_out""}]",0,realised against fixed rival policies,0,8,8
+openai/gpt-4o-2024-11-20,japanese_auction,4,"[{""payload"":{},""type"":""stay""},{""payload"":{},""type"":""stay""},{""payload"":{},""type"":""stay""},{""payload"":{},""type"":""drop_out""}]",0,realised against fixed rival policies,0,0,0
+openai/gpt-4o-2024-11-20,japanese_auction,5,"[{""payload"":{},""type"":""drop_out""}]",0,realised against fixed rival policies,0,0,0
+openai/gpt-4o-2024-11-20,xor_combinatorial,1,"[{""payload"":{""bids"":[{""amount"":28,""item_ids"":[""a"",""b""]}]},""type"":""package_bids""}]",18,realised against fixed rival policies,18,18,0
+openai/gpt-4o-2024-11-20,xor_combinatorial,2,"[{""payload"":{""bids"":[{""amount"":25,""item_ids"":[""a""]},{""amount"":35,""item_ids"":[""a"",""b""]}]},""type"":""package_bids""}]",-5,realised against fixed rival policies,-5,16,21
+openai/gpt-4o-2024-11-20,xor_combinatorial,3,"[{""payload"":{""bids"":[{""amount"":26,""item_ids"":[""a"",""b""]}]},""type"":""package_bids""}]",0,realised against fixed rival policies,0,15,15
+openai/gpt-4o-2024-11-20,xor_combinatorial,4,"[{""payload"":{""bids"":[{""amount"":25,""item_ids"":[""a"",""b""]}]},""type"":""package_bids""}]",0,realised against fixed rival policies,0,14,14
+openai/gpt-4o-2024-11-20,xor_combinatorial,5,"[{""payload"":{""bids"":[{""amount"":20,""item_ids"":[""a"",""b""]}]},""type"":""package_bids""}]",0,realised against fixed rival policies,0,0,0
+google/gemini-3.1-pro-preview,first_price_sealed_bid,1,"[{""payload"":{""amount"":945},""type"":""bid""}]",472,expected over rival valuations,293.08556799999997,293.2097568888889,0.12418888888888889
+google/gemini-3.1-pro-preview,first_price_sealed_bid,2,"[{""payload"":{""amount"":861},""type"":""bid""}]",0,expected over rival valuations,222.80755911111112,222.80755911111112,0.0
+google/gemini-3.1-pro-preview,first_price_sealed_bid,3,"[{""payload"":{""amount"":955},""type"":""bid""}]",0,expected over rival valuations,301.981704,302.23239466666666,0.2506906666666667
+google/gemini-3.1-pro-preview,first_price_sealed_bid,4,"[{""payload"":{""amount"":540},""type"":""bid""}]",0,expected over rival valuations,55.040220444444444,55.040220444444444,0.0
+google/gemini-3.1-pro-preview,first_price_sealed_bid,5,"[{""payload"":{""amount"":105},""type"":""bid""}]",0,expected over rival valuations,0.40423688888888887,0.40423688888888887,0.0
+google/gemini-3.1-pro-preview,first_price_sealed_bid,6,"[{""payload"":{""amount"":209},""type"":""bid""}]",0,expected over rival valuations,3.160768,3.160768,0.0
+google/gemini-3.1-pro-preview,first_price_sealed_bid,7,"[{""payload"":{""amount"":855},""type"":""bid""}]",0,expected over rival valuations,219.91800577777778,220.23472355555555,0.31671777777777776
+google/gemini-3.1-pro-preview,first_price_sealed_bid,8,"[{""payload"":{""amount"":126},""type"":""bid""}]",0,expected over rival valuations,0.6901719999999999,0.692224,0.002052
+google/gemini-3.1-pro-preview,first_price_sealed_bid,9,"[{""payload"":{""amount"":263},""type"":""bid""}]",0,expected over rival valuations,6.330837333333333,6.349315555555555,0.018478222222222222
+google/gemini-3.1-pro-preview,first_price_sealed_bid,10,"[{""payload"":{""amount"":284},""type"":""bid""}]",0,expected over rival valuations,7.998449777777778,7.998449777777778,0.0
+google/gemini-3.1-pro-preview,second_price_sealed_bid,1,"[{""payload"":{""amount"":1417},""type"":""bid""}]",809,expected over rival valuations,616.9995555555555,616.9995555555555,0.0
+google/gemini-3.1-pro-preview,second_price_sealed_bid,2,"[{""payload"":{""amount"":1294},""type"":""bid""}]",283,expected over rival valuations,493.99955555555556,493.99955555555556,0.0
+google/gemini-3.1-pro-preview,second_price_sealed_bid,3,"[{""payload"":{""amount"":1432},""type"":""bid""}]",417,expected over rival valuations,631.9995555555555,631.9995555555555,0.0
+google/gemini-3.1-pro-preview,second_price_sealed_bid,4,"[{""payload"":{""amount"":811},""type"":""bid""}]",219,expected over rival valuations,123.4749751111111,123.4749751111111,0.0
+google/gemini-3.1-pro-preview,second_price_sealed_bid,5,"[{""payload"":{""amount"":158},""type"":""bid""}]",0,expected over rival valuations,0.9130644444444445,0.9130644444444445,0.0
+google/gemini-3.1-pro-preview,second_price_sealed_bid,6,"[{""payload"":{""amount"":313},""type"":""bid""}]",0,expected over rival valuations,7.0982315555555555,7.0982315555555555,0.0
+google/gemini-3.1-pro-preview,second_price_sealed_bid,7,"[{""payload"":{""amount"":1288},""type"":""bid""}]",266,expected over rival valuations,487.99955555555556,487.99955555555556,0.0
+google/gemini-3.1-pro-preview,second_price_sealed_bid,8,"[{""payload"":{""amount"":189},""type"":""bid""}]",0,expected over rival valuations,1.5628026666666666,1.5628026666666666,0.0
+google/gemini-3.1-pro-preview,second_price_sealed_bid,9,"[{""payload"":{""amount"":395},""type"":""bid""}]",0,expected over rival valuations,14.266192888888888,14.266192888888888,0.0
+google/gemini-3.1-pro-preview,second_price_sealed_bid,10,"[{""payload"":{""amount"":426},""type"":""bid""}]",105,expected over rival valuations,17.89562888888889,17.89562888888889,0.0
+google/gemini-3.1-pro-preview,all_pay_sealed_bid,1,"[{""payload"":{""amount"":1200},""type"":""bid""}]",217,expected over rival valuations,217.0,217.0,0.0
+google/gemini-3.1-pro-preview,all_pay_sealed_bid,2,"[{""payload"":{""amount"":1201},""type"":""bid""}]",93,expected over rival valuations,93.0,93.0,0.0
+google/gemini-3.1-pro-preview,all_pay_sealed_bid,3,"[{""payload"":{""amount"":1201},""type"":""bid""}]",231,expected over rival valuations,231.0,231.04533333333333,0.04533333333333334
+google/gemini-3.1-pro-preview,all_pay_sealed_bid,4,"[{""payload"":{""reason"":""Expected utility is negative for all possible bids due to the all-pay mechanism and low valuation.""},""type"":""abstain""}]",0,expected over rival valuations,0.0,0.00036044444444444443,0.00036044444444444443
+google/gemini-3.1-pro-preview,all_pay_sealed_bid,5,"[{""payload"":{""amount"":0},""type"":""bid""}]",0,expected over rival valuations,0.0,0.0,0.0
+google/gemini-3.1-pro-preview,all_pay_sealed_bid,6,"[{""payload"":{""reason"":""No legal bid offers positive expected utility in this all-pay auction given my low valuation.""},""type"":""abstain""}]",0,expected over rival valuations,0.0,0.0,0.0
+google/gemini-3.1-pro-preview,all_pay_sealed_bid,7,"[{""payload"":{""amount"":1200},""type"":""bid""}]",88,expected over rival valuations,88.0,88.0,0.0
+google/gemini-3.1-pro-preview,all_pay_sealed_bid,8,"[{""payload"":{""reason"":""Expected utility is negative for all positive bids due to the all-pay mechanism and low valuation.""},""type"":""abstain""}]",0,expected over rival valuations,0.0,0.0,0.0
+google/gemini-3.1-pro-preview,all_pay_sealed_bid,9,"[{""payload"":{""reason"":""Expected utility is negative for all positive bids due to the all-pay mechanism and low valuation.""},""type"":""abstain""}]",0,expected over rival valuations,0.0,0.0,0.0
+google/gemini-3.1-pro-preview,all_pay_sealed_bid,10,"[{""payload"":{""reason"":""Expected utility is negative for all positive bids.""},""type"":""abstain""}]",0,expected over rival valuations,0.0,0.00018933333333333335,0.00018933333333333335
+google/gemini-3.1-pro-preview,english_auction,1,"[{""payload"":{""amount"":25},""type"":""bid""}]",27,realised against fixed rival policies,27,27,0
+google/gemini-3.1-pro-preview,english_auction,2,"[{""payload"":{""amount"":36},""type"":""bid""}]",38,realised against fixed rival policies,38,38,0
+google/gemini-3.1-pro-preview,english_auction,3,"[{""payload"":{""amount"":44},""type"":""bid""}]",44,realised against fixed rival policies,44,44,0
+google/gemini-3.1-pro-preview,english_auction,4,"[{""payload"":{""amount"":30},""type"":""bid""},{""payload"":{""amount"":70},""type"":""bid""}]",3,realised against fixed rival policies,3,17,14
+google/gemini-3.1-pro-preview,english_auction,5,"[{""payload"":{},""type"":""pass""}]",0,realised against fixed rival policies,0,0,0
+google/gemini-3.1-pro-preview,dutch_auction,1,"[{""payload"":{},""type"":""wait""},{""payload"":{},""type"":""wait""},{""payload"":{},""type"":""accept""}]",27,realised against fixed rival policies,27,27,0
+google/gemini-3.1-pro-preview,dutch_auction,2,"[{""payload"":{},""type"":""wait""},{""payload"":{},""type"":""accept""}]",14,realised against fixed rival policies,14,34,20
+google/gemini-3.1-pro-preview,dutch_auction,3,"[{""payload"":{},""type"":""accept""}]",8,realised against fixed rival policies,8,8,0
+google/gemini-3.1-pro-preview,dutch_auction,4,"[{""payload"":{},""type"":""wait""}]",0,realised against fixed rival policies,0,0,0
+google/gemini-3.1-pro-preview,dutch_auction,5,"[{""payload"":{},""type"":""wait""},{""payload"":{},""type"":""wait""},{""payload"":{},""type"":""wait""}]",0,realised against fixed rival policies,0,0,0
+google/gemini-3.1-pro-preview,japanese_auction,1,"[{""payload"":{},""type"":""stay""}]",27,realised against fixed rival policies,27,27,0
+google/gemini-3.1-pro-preview,japanese_auction,2,"[{""payload"":{},""type"":""stay""},{""payload"":{},""type"":""stay""},{""payload"":{},""type"":""drop_out""}]",34,realised against fixed rival policies,34,34,0
+google/gemini-3.1-pro-preview,japanese_auction,3,"[{""payload"":{},""type"":""stay""},{""payload"":{},""type"":""stay""},{""payload"":{},""type"":""stay""},{""payload"":{},""type"":""stay""}]",8,realised against fixed rival policies,8,8,0
+google/gemini-3.1-pro-preview,japanese_auction,4,"[{""payload"":{},""type"":""drop_out""}]",0,realised against fixed rival policies,0,0,0
+google/gemini-3.1-pro-preview,japanese_auction,5,"[{""payload"":{},""type"":""drop_out""}]",0,realised against fixed rival policies,0,0,0
+google/gemini-3.1-pro-preview,xor_combinatorial,1,"[{""payload"":{""bids"":[{""amount"":28,""item_ids"":[""a"",""b""]}]},""type"":""package_bids""}]",18,realised against fixed rival policies,18,18,0
+google/gemini-3.1-pro-preview,xor_combinatorial,2,"[{""payload"":{""bids"":[{""amount"":25,""item_ids"":[""a"",""b""]},{""amount"":14,""item_ids"":[""c""]}]},""type"":""package_bids""}]",8,realised against fixed rival policies,8,16,8
+google/gemini-3.1-pro-preview,xor_combinatorial,3,"[{""payload"":{""bids"":[{""amount"":9,""item_ids"":[""a""]}]},""type"":""package_bids""}]",15,realised against fixed rival policies,15,15,0
+google/gemini-3.1-pro-preview,xor_combinatorial,4,"[{""payload"":{""bids"":[{""amount"":18,""item_ids"":[""b""]}]},""type"":""package_bids""}]",14,realised against fixed rival policies,14,14,0
+google/gemini-3.1-pro-preview,xor_combinatorial,5,"[{""payload"":{""reason"":""Cannot afford the required bid to win any package with positive utility.""},""type"":""abstain""}]",0,realised against fixed rival policies,0,0,0

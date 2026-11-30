@@ -11,6 +11,7 @@ import type {
 } from './api';
 import { StrategyLibrary } from './StrategyLibrary';
 import Comparison from './Comparison';
+import SequentialAuctions from './SequentialAuctions';
 import AgentAttempts from './AgentAttempts';
 import AuthScreen from './AuthScreen';
 import Brand from './Brand';
@@ -118,6 +119,13 @@ export default function App() {
   );
 }
 
+const labPages = {
+  library: 'Strategy library',
+  compare: 'Compare strategies',
+  sequential: 'Sequential auctions',
+};
+type Destination = 'directory' | 'setup' | keyof typeof labPages;
+
 function Workbench({
   session,
   onLogout,
@@ -129,9 +137,7 @@ function Workbench({
   logoutBusy: boolean;
   sessionNotice: string;
 }) {
-  const [page, setPage] = useState<'directory' | 'setup' | 'run' | 'library' | 'compare'>(
-    'directory',
-  );
+  const [page, setPage] = useState<Destination | 'run'>('directory');
   const [assets, setAssets] = useState<LabStrategy[]>([]);
   const [defaultModel, setDefaultModel] = useState('');
   const [catalog, setCatalog] = useState<StrategyCatalog | null>(null);
@@ -276,7 +282,7 @@ function Workbench({
     };
   }, [runId, refresh]);
 
-  function leaveRun(destination: 'directory' | 'setup' | 'library' | 'compare') {
+  function leaveRun(destination: Destination) {
     const url = new URL(window.location.href);
     if (url.searchParams.has('run')) {
       url.searchParams.delete('run');
@@ -451,11 +457,9 @@ function Workbench({
       ? 'Experiment Lab'
       : page === 'setup'
         ? 'New experiment'
-        : page === 'library'
-          ? 'Strategy library'
-          : page === 'compare'
-            ? 'Compare strategies'
-            : (run?.item_name ?? 'Opening auction…');
+        : page === 'run'
+          ? (run?.item_name ?? 'Opening auction…')
+          : labPages[page];
   return (
     <div className="workspace">
       <a href="#workspace-heading" className="skip-link">
@@ -490,7 +494,7 @@ function Workbench({
               <span aria-hidden="true" className="nav-icon plus-icon" />
               New experiment
             </button>
-            {(['library', 'compare'] as const).map((destination) => (
+            {(Object.keys(labPages) as (keyof typeof labPages)[]).map((destination) => (
               <button
                 key={destination}
                 aria-current={page === destination ? 'page' : undefined}
@@ -498,7 +502,7 @@ function Workbench({
                 onClick={() => leaveRun(destination)}
               >
                 <span className="nav-icon list-icon" aria-hidden="true" />
-                {destination === 'library' ? 'Strategy library' : 'Compare strategies'}
+                {labPages[destination]}
               </button>
             ))}
           </nav>
@@ -581,6 +585,8 @@ function Workbench({
                   ])
                 }
               />
+            ) : page === 'sequential' ? (
+              <SequentialAuctions userId={session.user.id} />
             ) : page === 'compare' ? (
               <Comparison strategies={assets} defaultModel={defaultModel} />
             ) : page === 'setup' ? (
@@ -788,6 +794,21 @@ function Workbench({
                             )}
                           </div>
                           <p>{describeEvent(event)}</p>
+                          {event.decision_note && (
+                            <p>
+                              <strong>
+                                {
+                                  {
+                                    model: 'Model explanation',
+                                    python: 'Python strategy note',
+                                    rule: 'Programmed rule',
+                                  }[event.decision_note.source]
+                                }
+                              </strong>
+                              {' · '}
+                              {event.decision_note.text}
+                            </p>
+                          )}
                         </div>
                         <time dateTime={event.created_at}>
                           {new Date(event.created_at).toLocaleTimeString(undefined, {

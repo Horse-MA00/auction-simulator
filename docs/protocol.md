@@ -86,6 +86,16 @@ The experiment owner can read `GET /runs/{run_id}/agent-attempts` during a run o
 
 `POST /lab/comparison/trials` runs one arm of a matched sealed-bid experiment. Supply a UUID in `request_id` and reuse that ID to retry the same trial. Use the same seed, scenario index and mechanism for each arm. The response includes the persisted run ID, completion status, focal utility, revenue and allocative efficiency. The comparison interface combines completed pairs and can export the per-trial rows.
 
+## Sequential auctions
+
+Each run belongs to the administrator who created it. The focal bidder carries its remaining budget across ten second-price auctions. The response includes the current round, balance, cumulative utility, completed rounds and forecast.
+
+| Method | Path | Request and result |
+| --- | --- | --- |
+| POST | `/lab/sequential/runs` | Send a `request_id` UUID, `policy` (`fixed_80`, `pacing`, `dp` or `deepseek`), `chance` (40, 50, 60, 70 or 80 percent), integer `seed` and boolean `checkpoint`. A checkpoint starts at round nine after eight fixed-policy rounds. Reusing a request ID with the same settings returns the saved run. |
+| GET | `/lab/sequential/runs/{id}` | Read the saved run and its round history. |
+| POST | `/lab/sequential/runs/{id}/advance` | Send `expected_round` and, for a DeepSeek turn, `api_key`. A successful call settles one round. A busy, completed or stale round returns HTTP 409. |
+
 ## Internal agent messages
 
 The orchestrator binds the sender identity independently of the message. The receiver then validates the envelope and action. Built-in agents, sandboxed Python strategies and Markdown/OpenAI adapters submit actions through this interface.
@@ -119,3 +129,7 @@ When there is no new event, the server may send `{"type":"heartbeat"}`. The stre
 The lab account receives the experiment’s full event history. The first stored event has sequence 1; replay accepts a `through` value from 1 to the run's latest event count, or omits it to replay all events.
 
 Replay reads the persisted event sequence through the selected event and applies the same account projection rules as the live view. It does not advance a run or call an agent. The final replay matches the live settled view for that account. Export is available only after settlement and includes no broader permissions than normal reads. WebSocket authentication is rechecked while streaming; expired or revoked sessions are disconnected.
+
+## Recorded decision explanations
+
+Accepted bidder events can include `decision_note` alongside their action payload in Event history and in the JSON export. Its `source` is `model`, `python`, or `rule`. A model gives one short explanation alongside its action. The text is a self-report that can be checked against the observation, submitted bid and settlement. Only the final answer is used for the note. Uploaded Python strategies may return an optional string `summary` next to `type` and `payload`. Notes are limited to 240 characters. Built-in strategies record their applied rule. Notes are excluded from bidder observations and public event projections. Earlier events without notes remain readable.
