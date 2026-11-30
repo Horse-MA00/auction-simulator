@@ -22,12 +22,28 @@ def read(path):
     return [json.loads(line) for line in path.read_bytes().splitlines()]
 
 
+# Fixed headers also describe a finished batch with no validated rows in a phase.
+CSV_FIELDS = {
+    "checkpoint-decisions.csv": (
+        "model", "prompt", "order", "block", "low_price_probability_percent", "token_cap",
+        "bid", "action", "buy_ev", "save_ev", "expected_utility", "optimal_expected_utility",
+        "expected_regret", "post_hoc_summary",
+    ),
+    "auction-outcomes.csv": (
+        "model", "mechanism", "case", "focal_actions_json", "realised_utility", "benchmark_basis",
+        "evaluated_utility", "best_response_utility", "utility_gap",
+    ),
+    "campaign-outcomes.csv": (
+        "model", "checkpoint", "chance", "seed", "status", "valid_decisions", "expected_decisions",
+        "round9_balance", "round9_bid", "round9_status", "realized_total_utility", "final_balance",
+    ),
+    "coverage.csv": ("model", "phase", "planned", "valid", "unscored", "skipped"),
+}
+
+
 def csv_file(path, rows):
-    if not rows:
-        return
-    fields = dict.fromkeys(key for row in rows for key in row)
     with path.open("w", encoding="utf-8-sig", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS[path.name])
         writer.writeheader()
         writer.writerows(rows)
 
