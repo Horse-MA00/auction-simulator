@@ -54,7 +54,9 @@ jobs:
           version: "0.8.8"
           enable-cache: true
       - run: uv sync --frozen
-      - run: uv run pytest backend/tests/test_postgres.py backend/tests/test_sequential_api.py
+      - run: >
+          uv run pytest backend/tests/test_postgres.py backend/tests/test_sequential_api.py
+          backend/tests/test_comparison_groups.py::test_comparisons_survive_postgres_restart
 
   frontend:
     runs-on: ubuntu-latest
