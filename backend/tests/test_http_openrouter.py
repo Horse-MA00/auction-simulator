@@ -19,14 +19,21 @@ def test_openrouter_bid_replays_after_restart_without_a_key(tmp_path):
         login = client.post("/api/auth/login", json=credentials)
         client.headers["X-CSRF-Token"] = login.json()["csrf_token"]
         starter, = client.get("/api/lab/strategies").json()["strategies"]
-        run = client.post("/api/runs", json={
+        config = {
             "item_name": "Slot", "llm_provider": "openrouter", "llm_model": model,
             "max_llm_calls": 1,
             "bidders": [
                 {"id": "a", "name": "A", "valuation": 90, "budget": 100, "agent_id": starter["id"]},
                 {"id": "b", "name": "B", "valuation": 40, "budget": 100},
             ],
-        })
+        }
+        for settings in [
+            {"llm_provider": "openai", "llm_model": model},
+            {"llm_provider": "openrouter", "llm_model": "gpt-4o-mini"},
+            {"llm_provider": "openrouter", "llm_model": "openai//gpt-4o-mini"},
+        ]:
+            assert client.post("/api/runs", json={**config, **settings}).status_code == 422
+        run = client.post("/api/runs", json=config)
         assert run.status_code == 201, run.text
         path = f"/api/runs/{run.json()['id']}"
         assert client.post(path + "/advance").json()["next_actor"] == "a"

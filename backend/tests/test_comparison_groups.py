@@ -99,7 +99,9 @@ def test_recover_scored_and_failed_sealed_slots(tmp_path, monkeypatch):
         assert created["arms"][1]["markdown"] and created["rows"] == []
         assert created["provider"] == "openrouter"
         assert client.post(GROUPS, json={**plan, "count": 2}).status_code == 409
-        assert client.post(GROUPS, json={**plan, "provider": "openai"}).status_code == 409
+        assert client.post(GROUPS, json={**plan, "provider": "openai"}).status_code == 422
+        openai_settings = {"provider": "openai", "model": "gpt-4o-mini"}
+        assert client.post(GROUPS, json={**plan, **openai_settings}).status_code == 409
         assert client.post(GROUPS, json={**plan, "api_key": "forbidden"}).status_code == 422
         first, last = created["slots"]
         inputs = {"seed": plan["seed"], "mechanism": plan["mechanism"]}
@@ -118,7 +120,7 @@ def test_recover_scored_and_failed_sealed_slots(tmp_path, monkeypatch):
         success = client.post(TRIALS, json={**first, **inputs})
         failed_form = {**last, **inputs, "model": plan["model"], "provider": "openrouter",
                        "api_key": "sk-or-v1-unused-test-secret"}
-        different = {**failed_form, "provider": "openai", "api_key": "unused-test-secret"}
+        different = {**failed_form, **openai_settings, "api_key": "unused-test-secret"}
         assert client.post(TRIALS, json=different).status_code == 409
         assert client.post(TRIALS, json={**failed_form, "api_key": "wrong-key"}).status_code == 422
         failed = client.post(TRIALS, json=failed_form)

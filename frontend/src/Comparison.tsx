@@ -535,6 +535,7 @@ export default function Comparison({
             <input
               type="password"
               name="provider-key"
+              aria-describedby="comparison-key-info"
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
@@ -547,7 +548,7 @@ export default function Comparison({
           </label>
         )}
         {showKey && (
-          <p>
+          <p id="comparison-key-info">
             Up to {modelCalls} {providerName} {modelCalls === 1 ? 'call' : 'calls'} using your key.
             Each Markdown trial allows one call.
           </p>

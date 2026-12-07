@@ -81,7 +81,7 @@ def _sealed_plan(conn, owner: str, form: SealedGroup):
     if form.provider is not None and not has_markdown:
         raise ValueError("Selecting a provider requires a Markdown bidder")
     provider = (form.provider or "openai") if has_markdown else None
-    model = (form.model or lab.DEFAULT_MODELS[provider]) if provider else None
+    model = lab.selected_model(provider, form.model) if provider else None
     settings = {"seed": form.seed, "mechanism": form.mechanism, "count": form.count,
                 "provider": provider, "model": model, "arms": arms}
     slots = []

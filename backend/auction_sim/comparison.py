@@ -64,7 +64,7 @@ def trial_config(trial: TrialRequest, markdown: bool) -> RunConfig:
         value_max=VALUE_MAX,
         mechanism=trial.mechanism,
         llm_provider=provider if markdown else None,
-        llm_model=(trial.model or lab.DEFAULT_MODELS[provider]) if markdown else None,
+        llm_model=lab.selected_model(provider, trial.model) if markdown else None,
         max_llm_calls=1 if markdown else None,
     )
 

@@ -221,6 +221,7 @@ describe('administrator workbench', () => {
   ] as const)(
     'uses the pinned %s run provider for step and execute, clearing its key when leaving',
     async (provider, name, model) => {
+      const apiKey = provider === 'openrouter' ? 'sk-or-v1-test-only' : 'unit-test-transient';
       let current: Run = {
         ...created,
         llm_provider: provider,
@@ -251,10 +252,7 @@ describe('administrator workbench', () => {
         await screen.findByText(`Enter your ${name} API key for this bidder’s turn.`),
       ).toBeVisible();
       expect(fetchMock.mock.calls.some(([url]) => url.endsWith('/execute'))).toBe(false);
-      await userEvent.type(
-        await screen.findByLabelText(`Your ${name} API key`),
-        'unit-test-transient',
-      );
+      await userEvent.type(await screen.findByLabelText(`Your ${name} API key`), apiKey);
       await userEvent.click(screen.getByRole('button', { name: 'Step once →' }));
       await userEvent.click(screen.getByRole('button', { name: 'Step once →' }));
       const advances = fetchMock.mock.calls
@@ -262,14 +260,14 @@ describe('administrator workbench', () => {
         .map(([, options]) => JSON.parse(options?.body as string));
       expect(advances).toEqual([
         { expected_event_count: 1 },
-        { expected_event_count: 2, api_key: 'unit-test-transient', model },
+        { expected_event_count: 2, api_key: apiKey, model },
       ]);
       await userEvent.click(screen.getByRole('button', { name: 'Run to end' }));
       const execute = fetchMock.mock.calls.find(([url]) => url.endsWith('/execute'));
       expect(JSON.parse(String(execute?.[1]?.body))).toEqual({
         expected_event_count: 3,
         model,
-        api_key: 'unit-test-transient',
+        api_key: apiKey,
       });
       await userEvent.click(screen.getByRole('button', { name: 'Auction runs' }));
       await userEvent.click(await screen.findByRole('button', { name: /GPU time allocation/ }));

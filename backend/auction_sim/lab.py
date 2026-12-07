@@ -9,7 +9,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 from .access import require_access
 from .errors import InvalidAction
 from .external_agents import provider_name, validate_provider_key, validate_source
-from .models import ExecutionOptions, StrategyUpload
+from .models import ExecutionOptions, ProviderName, StrategyUpload
 from .storage import timestamp
 
 PUBLIC_COLUMNS = "id, name, kind, version, sha256, created_at"
@@ -25,6 +25,16 @@ STARTER_SHA256 = hashlib.sha256(STARTER_SOURCE.encode()).hexdigest()
 
 class TurnConflict(ValueError):
     pass
+
+
+def selected_model(provider: ProviderName, model: str | None) -> str:
+    if model is None:
+        return DEFAULT_MODELS[provider]
+    if provider == "openrouter" and "/" not in model:
+        raise ValueError("Enter a full OpenRouter model ID, such as openai/gpt-4o-mini")
+    if provider == "openai" and "/" in model:
+        raise ValueError("Choose OpenRouter for a provider/model ID, or enter an OpenAI model ID")
+    return model
 
 
 def scoped_id(kind: str, owner: str, request_id) -> str:
@@ -168,7 +178,7 @@ def bind_strategies(conn, config: dict, viewer: dict | None):
             has_model = True
     if has_model:
         provider = config.setdefault("llm_provider", "openai")
-        config.setdefault("llm_model", DEFAULT_MODELS[provider])
+        config["llm_model"] = selected_model(provider, config.get("llm_model"))
         config.setdefault("max_llm_calls", 25)
     elif {"llm_provider", "llm_model", "max_llm_calls"} & config.keys():
         raise ValueError("Model settings require a Markdown bidder")

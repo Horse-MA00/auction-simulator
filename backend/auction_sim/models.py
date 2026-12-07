@@ -35,7 +35,9 @@ STRATEGIES = {
 SIGNAL_STRATEGIES = ("signal_update", "signal_fixed")
 AgentKind = Literal["python", "markdown"]
 ProviderName = Literal["openai", "openrouter"]
-ModelName = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")]
+ModelName = Annotated[str, Field(
+    max_length=128, pattern=r"^(?:[A-Za-z0-9][A-Za-z0-9._-]*/)?[A-Za-z0-9][A-Za-z0-9._:-]*$",
+)]
 AgentId = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
 CallLimit = Annotated[int, Field(strict=True, ge=1, le=1000)]
 
