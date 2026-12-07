@@ -4,7 +4,7 @@ Experiment Lab is a research platform for comparing programmed and language-mode
 
 ## Published experiments
 
-The repository includes the datasets behind the four-model study. You can inspect the CSVs and reproduce the summaries locally without an API key. Start with the [dataset guide and field definitions](datasets/README.md).
+Sign in to Experiment Lab and open **Published experiments**. Choose a study and a results table to browse its rows or download the full CSV. The application ships the same eight files as the GitHub release, so the published results remain available after a redeploy. Operator-created runs are stored in the application database. The [dataset guide](datasets/README.md) explains the columns, scoring rules and missing observations.
 
 | Study | Design | Results |
 | --- | --- | --- |

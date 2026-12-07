@@ -12,6 +12,7 @@ import type {
 import { StrategyLibrary } from './StrategyLibrary';
 import Comparison from './Comparison';
 import SequentialAuctions from './SequentialAuctions';
+import PublishedExperiments from './PublishedExperiments';
 import AgentAttempts from './AgentAttempts';
 import AuthScreen from './AuthScreen';
 import Brand from './Brand';
@@ -123,6 +124,7 @@ const labPages = {
   library: 'Strategy library',
   compare: 'Compare strategies',
   sequential: 'Sequential auctions',
+  published: 'Published experiments',
 };
 type Destination = 'directory' | 'setup' | keyof typeof labPages;
 
@@ -587,6 +589,8 @@ function Workbench({
               />
             ) : page === 'sequential' ? (
               <SequentialAuctions userId={session.user.id} />
+            ) : page === 'published' ? (
+              <PublishedExperiments />
             ) : page === 'compare' ? (
               <Comparison strategies={assets} defaultModel={defaultModel} />
             ) : page === 'setup' ? (

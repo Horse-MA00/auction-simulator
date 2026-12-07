@@ -29,6 +29,7 @@ RUN groupadd --system auction \
     && chown auction:auction /app/data
 COPY --from=backend-build /app/.venv /app/.venv
 COPY backend/ ./backend/
+COPY datasets/ ./datasets/
 COPY --from=frontend-build /build/frontend/dist ./frontend/dist/
 USER auction
 EXPOSE 8000

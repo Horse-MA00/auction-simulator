@@ -15,4 +15,15 @@ output
 qa
 deliverables
 docker
-datasets
+datasets/*
+!datasets/unified-4096
+!datasets/sealed-bid-controls
+datasets/*/**
+!datasets/unified-4096/checkpoint-decisions.csv
+!datasets/unified-4096/auction-outcomes.csv
+!datasets/unified-4096/campaign-outcomes.csv
+!datasets/unified-4096/coverage.csv
+!datasets/sealed-bid-controls/summary.csv
+!datasets/sealed-bid-controls/paired-effects.csv
+!datasets/sealed-bid-controls/scenarios.csv
+!datasets/sealed-bid-controls/outcomes.csv

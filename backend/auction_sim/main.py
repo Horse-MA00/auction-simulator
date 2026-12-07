@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import lab, sequential_api
+from . import lab, published, sequential_api
 from .auth import (
     AuthError,
     AuthService,
@@ -194,6 +194,23 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     @app.get("/api/lab/catalog")
     def strategy_catalog(viewer: dict = Depends(user)):
         return {"mechanisms": STRATEGIES, "default_model": lab.DEFAULT_MODEL}
+
+    # Authentication accepts only active lab administrators, including for downloads.
+    @app.get("/api/lab/published", dependencies=[Depends(user)])
+    def published_catalog():
+        return published.catalog()
+
+    @app.get("/api/lab/published/{dataset_id}/{file_id}", dependencies=[Depends(user)])
+    def published_results(
+        dataset_id: str, file_id: str,
+        offset: int = Query(0, ge=0), limit: int = Query(25, ge=1, le=100),
+    ):
+        return published.page(dataset_id, file_id, offset, limit)
+
+    @app.get("/api/lab/published/{dataset_id}/{file_id}/download", dependencies=[Depends(user)])
+    def download_published_results(dataset_id: str, file_id: str):
+        path = published.file_path(dataset_id, file_id)
+        return FileResponse(path, media_type="text/csv", filename=path.name)
 
     @app.post("/api/lab/comparison/trials")
     def comparison_trial(form: TrialRequest, viewer: dict = Depends(mutation)):
