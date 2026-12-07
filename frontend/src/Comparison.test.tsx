@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 
@@ -11,6 +11,15 @@ afterEach(() => {
 });
 
 const groupId = 'c6cab106-e968-4fe6-a13d-0b902d0a5cf5';
+const defaultModels = { openai: 'test-model', openrouter: 'openai/gpt-4o-mini' };
+const agent: LabStrategy = {
+  id: 'agent-id',
+  name: 'Prompt',
+  version: 1,
+  kind: 'markdown',
+  sha256: 'sha',
+  created_at: 'today',
+};
 const group = {
   id: groupId,
   kind: 'sealed',
@@ -37,14 +46,6 @@ const group = {
 const ok = (value: unknown) => new Response(JSON.stringify(value), { status: 200 });
 
 it('retries one lost response using its original ID and aggregates matching completed trials', async () => {
-  const agent: LabStrategy = {
-    id: 'agent-id',
-    name: 'Prompt',
-    version: 1,
-    kind: 'markdown',
-    sha256: 'sha',
-    created_at: 'today',
-  };
   const requests: {
     request_id: string;
     agent_id: string | null;
@@ -52,18 +53,28 @@ it('retries one lost response using its original ID and aggregates matching comp
     scenario_index: number;
   }[] = [];
   let retry = false;
+  const routerGroup = { ...group, provider: 'openrouter', model: 'openai/gpt-4o-mini' };
   const createIds: string[] = [];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     if (url.includes('/lab/comparisons?')) return ok({ groups: [] });
     const body = JSON.parse(String(init.body));
     if (url.endsWith('/lab/comparisons')) {
-      expect(body).toMatchObject({ kind: 'sealed', count: 2, agent_ids: ['agent-id'] });
+      expect(body).toMatchObject({
+        kind: 'sealed',
+        count: 2,
+        agent_ids: ['agent-id'],
+        provider: 'openrouter',
+        model: routerGroup.model,
+      });
       expect(body.api_key).toBeUndefined();
       createIds.push(body.id);
       if (createIds.length === 1) throw new TypeError('Lost comparison response');
-      return ok(group);
+      return ok(routerGroup);
     }
     requests.push(body);
+    expect(body.api_key).toBe(body.agent_id ? 'fake-router-key' : undefined);
+    expect(body.provider).toBe(body.agent_id ? 'openrouter' : undefined);
+    expect(body.model).toBe(body.agent_id ? routerGroup.model : undefined);
     if (body.agent_id && !retry) {
       retry = true;
       throw new TypeError('Lost response');
@@ -71,10 +82,15 @@ it('retries one lost response using its original ID and aggregates matching comp
     const failed = body.agent_id && body.scenario_index === 1;
     return new Response(
       JSON.stringify({
-        ...body,
+        seed: body.seed,
+        scenario_index: body.scenario_index,
+        mechanism: body.mechanism,
+        agent_id: body.agent_id,
+        model: body.model ?? null,
+        provider: body.provider ?? null,
         completed: !failed,
         run_id: body.request_id,
-        error: failed ? 'OpenAI declined this decision' : null,
+        error: failed ? 'OpenRouter declined this decision' : null,
         utility: body.scenario_index === 0 ? 12 : 1000,
         revenue: 50,
         efficiency: 0.5,
@@ -84,11 +100,16 @@ it('retries one lost response using its original ID and aggregates matching comp
     );
   });
   const user = userEvent.setup();
-  render(<Comparison strategies={[agent]} defaultModel="test-model" />);
+  render(<Comparison strategies={[agent]} defaultModels={defaultModels} />);
   await user.click(screen.getByLabelText('Prompt v1 · markdown'));
   await user.clear(screen.getByLabelText('Scenarios (1–10)'));
   await user.type(screen.getByLabelText('Scenarios (1–10)'), '2');
   await user.type(screen.getByLabelText('OpenAI API key'), 'fake-key');
+  await user.selectOptions(screen.getByLabelText('Model provider'), 'openrouter');
+  expect(screen.getByLabelText('OpenRouter API key')).toHaveValue('');
+  expect(screen.getByLabelText('OpenRouter model')).toHaveValue(routerGroup.model);
+  expect(screen.getByText(/Up to 2 OpenRouter calls/)).toBeVisible();
+  await user.type(screen.getByLabelText('OpenRouter API key'), 'fake-router-key');
   await user.click(screen.getByRole('button', { name: 'Run paired trials' }));
   expect(await screen.findByText('Comparison finished · 4 trials.')).toBeInTheDocument();
   expect(
@@ -106,7 +127,7 @@ it('retries one lost response using its original ID and aggregates matching comp
   expect(
     within(screen.getByRole('row', { name: /^Prompt v1/ })).getByText('1 / 2'),
   ).toBeInTheDocument();
-  expect(screen.queryByLabelText('OpenAI API key')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(/API key/)).not.toBeInTheDocument();
   const failedRun = screen.getByRole('link', { name: 'Open run in a new tab' });
   expect(failedRun).toHaveAttribute('href', `/?run=${uploaded[2].request_id}`);
   expect(failedRun).toHaveAttribute('target', '_blank');
@@ -129,6 +150,42 @@ const history = {
     efficiency: 1,
   })),
 };
+
+it.each(['settled', 'lost'])(
+  'stops sending trials after unmount with a %s response',
+  async (outcome) => {
+    const saved = {
+      ...history,
+      provider: 'openrouter',
+      model: 'openai/gpt-4o-mini',
+      rows: [history.rows[0]],
+    };
+    let finish!: () => void;
+    const trialResponse = new Promise<Response>((resolve, reject) => {
+      finish = () =>
+        outcome === 'lost'
+          ? reject(new TypeError('Connection lost'))
+          : resolve(ok(history.rows[1]));
+    });
+    const trial = vi.fn(() => trialResponse);
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url.includes('/lab/comparisons?kind=sealed')) return ok({ groups: [saved] });
+      if (url.endsWith('/lab/comparisons/' + groupId)) return ok(saved);
+      expect(url).toBe('/api/lab/comparison/trials');
+      return trial();
+    });
+    const user = userEvent.setup();
+    const view = render(<Comparison strategies={[]} defaultModels={defaultModels} />);
+    await user.click(await screen.findByRole('button', { name: 'Open comparison' }));
+    await user.type(await screen.findByLabelText('OpenRouter API key'), 'fake-transient-key');
+    await user.click(screen.getByRole('button', { name: 'Resume remaining trials' }));
+    expect(trial).toHaveBeenCalledTimes(1);
+    view.unmount();
+    await act(async () => finish());
+    expect(trial).toHaveBeenCalledTimes(1);
+  },
+);
+
 it('opens a saved comparison in a fresh session using only read requests', async () => {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     expect(init?.method ?? 'GET').toBe('GET');
@@ -138,7 +195,7 @@ it('opens a saved comparison in a fresh session using only read requests', async
   });
   vi.stubGlobal('fetch', fetchMock);
   const user = userEvent.setup();
-  render(<Comparison strategies={[]} defaultModel="test-model" />);
+  render(<Comparison strategies={[]} defaultModels={defaultModels} />);
   await user.click(await screen.findByRole('button', { name: 'Open comparison' }));
   expect(
     await screen.findByText('Opened saved comparison · 4 of 4 trials recorded.'),
@@ -153,11 +210,14 @@ it('opens a saved comparison in a fresh session using only read requests', async
 });
 
 it.each([
-  ['one remaining Markdown call', 3],
-  ['only a programmed trial remaining', 2],
-] as const)('resumes a saved comparison with %s', async (_, missing) => {
+  ['one legacy Markdown call', 3, undefined, 'OpenAI', 'test-model'],
+  ['one OpenRouter call', 3, 'openrouter', 'OpenRouter', 'anthropic/test-model'],
+  ['only a programmed trial remaining', 2, 'openrouter', 'OpenRouter', 'anthropic/test-model'],
+] as const)('resumes a saved comparison with %s', async (_, missing, provider, name, model) => {
   const saved = {
     ...history,
+    provider,
+    model,
     rows: history.rows
       .filter((_, index) => index !== missing)
       .map((row, index) =>
@@ -175,16 +235,26 @@ it.each([
     return ok(history.rows[missing]);
   });
   const user = userEvent.setup();
-  render(<Comparison strategies={[]} defaultModel="different-default" />);
+  render(<Comparison strategies={[agent]} defaultModels={defaultModels} />);
+  await user.click(screen.getByLabelText('Prompt v1 · markdown'));
+  await user.type(screen.getByLabelText('OpenAI API key'), 'unused-draft-key');
   await user.click(await screen.findByRole('button', { name: 'Open comparison' }));
   const resume = await screen.findByRole('button', { name: 'Resume remaining trials' });
   expect(submitted).toEqual([]);
+  expect(
+    screen.getByText(
+      (_, el) => el?.tagName === 'P' && !!el.textContent?.includes(`${name} · ${model}`),
+    ),
+  ).toBeVisible();
+  expect(screen.queryByLabelText('Model provider')).not.toBeInTheDocument();
   if (expected.agent_id) {
+    expect(screen.getByLabelText(`${name} API key`)).toHaveValue('');
     await user.click(resume);
     expect(submitted).toEqual([]);
-    await user.type(screen.getByLabelText('OpenAI API key'), 'test-only');
+    expect(screen.getByText(new RegExp(`Up to 1 ${name} call using`))).toBeVisible();
+    await user.type(screen.getByLabelText(`${name} API key`), 'test-only');
   } else {
-    expect(screen.queryByLabelText('OpenAI API key')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/API key/)).not.toBeInTheDocument();
   }
   await user.click(resume);
   expect(await screen.findByText('Comparison finished · 4 trials.')).toBeVisible();
@@ -193,9 +263,11 @@ it.each([
       ...expected,
       seed: saved.seed,
       mechanism: saved.mechanism,
-      ...(expected.agent_id ? { model: saved.model, api_key: 'test-only' } : {}),
+      ...(expected.agent_id
+        ? { provider: provider ?? 'openai', model: saved.model, api_key: 'test-only' }
+        : {}),
     },
   ]);
   expect(screen.queryByRole('button', { name: 'Resume remaining trials' })).not.toBeInTheDocument();
-  expect(screen.queryByLabelText('OpenAI API key')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(/API key/)).not.toBeInTheDocument();
 });

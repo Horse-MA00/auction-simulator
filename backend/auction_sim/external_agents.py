@@ -48,6 +48,10 @@ _ACTIONS = {
     "japanese_auction": ("stay", "drop_out"),
     "xor_combinatorial": ("package_bids", "abstain"),
 }
+_PROVIDERS = {
+    "openai": ("OpenAI", "api.openai.com", "/v1/responses"),
+    "openrouter": ("OpenRouter", "openrouter.ai", "/api/v1/responses"),
+}
 
 
 class AgentFailure(ValueError):
@@ -56,6 +60,24 @@ class AgentFailure(ValueError):
     def __init__(self, status: str, message: str):
         super().__init__(message)
         self.status = status
+
+
+def provider_name(provider: str) -> str:
+    if provider not in _PROVIDERS:
+        raise ValueError("Choose OpenAI or OpenRouter")
+    return _PROVIDERS[provider][0]
+
+
+def validate_provider_key(provider: str, api_key: str | None) -> str:
+    """Check the credential locally before claiming a paid turn or contacting the provider."""
+    name = provider_name(provider)
+    if not api_key or len(api_key) > 1024 or not all(33 <= ord(ch) <= 126 for ch in api_key):
+        raise ValueError(f"Enter your {name} API key to run this agent")
+    if provider == "openrouter" and (not api_key.startswith("sk-or-v1-") or api_key == "sk-or-v1-"):
+        raise ValueError("Enter an OpenRouter API key for this run")
+    if provider == "openai" and api_key.startswith("sk-or-"):
+        raise ValueError("This run requires an OpenAI API key")
+    return api_key
 
 
 def _check_text(kind: str, source: str) -> None:
@@ -146,49 +168,66 @@ def _schema(mechanism: str) -> dict:
     return _object({"decision": {"anyOf": choices}, "summary": {"type": "string"}})
 
 
-def _openai_response(body: dict, api_key: str) -> dict:
+def _provider_response(provider: str, body: dict, api_key: str) -> dict:
     # Fixed hostname, TLS and no redirects. Never forward a key to an operator-supplied URL.
-    connection = http.client.HTTPSConnection("api.openai.com", timeout=25)
+    name, host, path = _PROVIDERS[provider]
+    connection = http.client.HTTPSConnection(host, timeout=25)
+    if provider == "openrouter":
+        body = {**body, "provider": {"require_parameters": True}}
     try:
         connection.request(
             "POST",
-            "/v1/responses",
+            path,
             body=json.dumps(body).encode(),
             headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
         )
         response = connection.getresponse()
         if response.status >= 300:
             if response.status in (401, 403):
-                raise AgentFailure("key_rejected", "OpenAI rejected the API key or its permissions")
+                raise AgentFailure(
+                    "key_rejected", f"{name} rejected the API key or its permissions"
+                )
+            if response.status == 402:
+                raise AgentFailure(
+                    "payment_required", f"Check available credits and spending limits on {name}."
+                )
             if response.status == 429:
                 raise AgentFailure(
-                    "rate_limited", "OpenAI quota or rate limit reached. Check the key and retry."
+                    "rate_limited", f"{name} quota or rate limit reached. Check the key and retry."
                 )
-            raise ValueError(f"OpenAI request failed (HTTP {response.status})")
+            if response.status in (400, 404, 422):
+                raise AgentFailure(
+                    "request_rejected",
+                    f"{name} rejected this request. Check model access and structured output.",
+                )
+            if response.status in (408, 504):
+                raise AgentFailure("timeout", f"{name} request timed out")
+            raise ValueError(f"{name} request failed (HTTP {response.status})")
         raw = response.read(131073)
         if len(raw) > 131072:
-            raise ValueError("OpenAI response exceeded the size limit")
+            raise ValueError(f"{name} response exceeded the size limit")
         result = json.loads(raw)
         if not isinstance(result, dict):
-            raise ValueError("OpenAI returned an invalid response")
+            raise ValueError(f"{name} returned an invalid response")
         return result
     except TimeoutError:
-        raise AgentFailure("timeout", "OpenAI request timed out") from None
+        raise AgentFailure("timeout", f"{name} request timed out") from None
     except (http.client.HTTPException, OSError):
-        raise ValueError("OpenAI connection failed or timed out") from None
+        raise ValueError(f"{name} connection failed or timed out") from None
     except (UnicodeError, json.JSONDecodeError, RecursionError):
-        raise ValueError("OpenAI returned an unreadable response") from None
+        raise ValueError(f"{name} returned an unreadable response") from None
     finally:
         connection.close()
 
 
 def _llm_decision(
-    source: str, observation: dict, api_key: str | None, model: str | None, usage: dict | None
+    source: str, observation: dict, provider: str, api_key: str | None, model: str | None,
+    usage: dict | None,
 ) -> object:
-    if not api_key or len(api_key) > 1024 or not all(33 <= ord(ch) <= 126 for ch in api_key):
-        raise ValueError("Enter your OpenAI API key to run this agent")
+    api_key = validate_provider_key(provider, api_key)
+    name = provider_name(provider)
     if not model or len(model) > 128:
-        raise ValueError("Choose an OpenAI model for this agent")
+        raise ValueError(f"Choose a model for your {name} agent")
     mechanism = observation["mechanism"]
     instructions = (
         "You are the bidder scheduled to act in an auction simulator. "
@@ -197,7 +236,8 @@ def _llm_decision(
         "observation to choose one legal action. Do not exceed your available budget. "
         + SUMMARY_INSTRUCTION
     )
-    result = _openai_response(
+    result = _provider_response(
+        provider,
         {
             "model": model,
             "store": False,
@@ -221,29 +261,33 @@ def _llm_decision(
             value = token_usage.get(key)
             if type(value) is int and 0 <= value < 2**31:
                 usage[key] = value
+    if result.get("error") or result.get("status") == "failed":
+        raise AgentFailure("failed", f"{name} could not generate a decision")
     if result.get("status") != "completed":
-        raise AgentFailure("incomplete", "OpenAI returned an incomplete response")
+        raise AgentFailure("incomplete", f"{name} returned an incomplete response")
     try:
         texts = []
         for item in result["output"]:
             if item["type"] == "message":
                 for part in item["content"]:
                     if part["type"] == "refusal":
-                        raise AgentFailure("refused", "OpenAI declined this decision")
+                        raise AgentFailure("refused", f"{name} declined this decision")
                     if part["type"] == "output_text":
                         texts.append(part["text"])
         if len(texts) != 1 or len(texts[0]) > DECISION_BYTES:
-            raise AgentFailure("invalid", "Expected one structured OpenAI decision")
+            raise AgentFailure("invalid", f"Expected one structured {name} decision")
         answer = json.loads(texts[0])
         decision = answer["decision"]
         if not isinstance(decision, dict) or set(decision) != {"type", "payload"}:
             raise AgentFailure("invalid", "Expected a structured bidder decision")
+        if json.dumps(api_key)[1:-1] in json.dumps(decision):
+            raise AgentFailure("invalid", f"{name} returned an invalid decision")
         summary = brief_summary(answer.get("summary"))
         if summary and api_key not in summary:
             decision = {**decision, "summary": summary}
         return decision
     except (TypeError, KeyError, json.JSONDecodeError, RecursionError):
-        raise AgentFailure("invalid", "OpenAI returned an invalid decision") from None
+        raise AgentFailure("invalid", f"{name} returned an invalid decision") from None
 
 
 def run_external(
@@ -251,6 +295,7 @@ def run_external(
     source: str,
     observation: Observation,
     *,
+    provider: str = "openai",
     api_key: str | None = None,
     model: str | None = None,
     usage: dict | None = None,
@@ -272,7 +317,7 @@ def run_external(
         except (ValueError, RecursionError):
             raise AgentFailure("invalid", "Python strategy returned an invalid decision") from None
     else:
-        decision = _llm_decision(source, fields, api_key, model, usage)
+        decision = _llm_decision(source, fields, provider, api_key, model, usage)
     summary = brief_summary(decision.pop("summary", None)) if isinstance(decision, dict) else None
     if not isinstance(decision, dict) or set(decision) != {"type", "payload"}:
         raise AgentFailure("invalid", "Return a decision with exactly type and payload")

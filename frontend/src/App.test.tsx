@@ -175,64 +175,107 @@ describe('administrator workbench', () => {
     });
   });
 
-  it('pins a Markdown version, call cap and model without a key in the run configuration', async () => {
-    const create = vi.fn();
-    render(<Setup onCreate={create} busy={false} assets={[uploaded]} catalog={catalog} />);
-    await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: 'Bidder 1 strategy' }),
-      uploaded.id,
-    );
-    await userEvent.clear(screen.getByLabelText('OpenAI model'));
-    await userEvent.type(screen.getByLabelText('OpenAI model'), 'experiment-model');
-    expect(screen.queryByLabelText(/API key/i)).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Create auction →' }));
-    const payload = JSON.parse(JSON.stringify(create.mock.calls[0][0]));
-    expect(payload).toMatchObject({ llm_model: 'experiment-model', max_llm_calls: 25 });
-    expect(payload.bidders[0].agent_id).toBe(uploaded.id);
-    expect(payload.bidders[0]).not.toHaveProperty('strategy');
-  });
-
-  it('sends a transient key only for the current Markdown seat and clears it when leaving', async () => {
-    let current: Run = {
-      ...created,
-      llm_model: 'test-model',
-      max_llm_calls: 8,
-      next_actor: 'auctioneer',
-      bidders: created.bidders.map((bidder, i) =>
-        i === 0 ? { ...bidder, agent_id: uploaded.id, agent_kind: 'markdown' } : bidder,
-      ),
-    };
-    const fetchMock = mockFetch((url, options) => {
-      if (url.endsWith('/advance') && options?.method === 'POST') {
-        current = {
-          ...current,
-          status: 'collecting',
-          next_actor: current.next_actor === 'auctioneer' ? 'bidder_1' : 'bidder_2',
-          event_count: current.event_count + 1,
-        };
-        return respond(current);
+  it.each([
+    ['openai', 'OpenAI', 'experiment-model'],
+    ['openrouter', 'OpenRouter', 'anthropic/claude-sonnet-4.5:free'],
+  ] as const)(
+    'pins the %s provider, Markdown version, call cap and model in the run',
+    async (provider, name, model) => {
+      const create = vi.fn();
+      render(<Setup onCreate={create} busy={false} assets={[uploaded]} catalog={catalog} />);
+      await userEvent.selectOptions(
+        screen.getByRole('combobox', { name: 'Bidder 1 strategy' }),
+        uploaded.id,
+      );
+      const selector = screen.getByLabelText('Model provider');
+      expect(selector).toHaveValue('openai');
+      await userEvent.selectOptions(selector, provider);
+      const input = screen.getByLabelText(`${name} model`);
+      if (provider === 'openrouter') {
+        expect(input).toHaveValue('openai/gpt-4o-mini');
+        await userEvent.clear(input);
+        await userEvent.type(input, 'gpt-4o-mini');
+        expect(input).toBeInvalid();
       }
-      return runRoutes(current)(url);
-    });
-    render(<App />);
-    await userEvent.click(await screen.findByRole('button', { name: /GPU time allocation/ }));
-    await userEvent.type(
-      await screen.findByLabelText('Your OpenAI API key'),
-      'unit-test-transient',
-    );
-    await userEvent.click(screen.getByRole('button', { name: 'Step once →' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Step once →' }));
-    const advances = fetchMock.mock.calls
-      .filter(([url]) => url.endsWith('/advance'))
-      .map(([, options]) => JSON.parse(options?.body as string));
-    expect(advances).toEqual([
-      { expected_event_count: 1 },
-      { expected_event_count: 2, api_key: 'unit-test-transient', model: 'test-model' },
-    ]);
-    await userEvent.click(screen.getByRole('button', { name: 'Auction runs' }));
-    await userEvent.click(await screen.findByRole('button', { name: /GPU time allocation/ }));
-    expect(await screen.findByLabelText('Your OpenAI API key')).toHaveValue('');
-  });
+      await userEvent.clear(input);
+      await userEvent.type(input, model);
+      expect(input).toBeValid();
+      expect(screen.getByLabelText(`Maximum ${name} calls`)).toHaveValue(25);
+      expect(screen.queryByLabelText(/API key/i)).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Create auction →' }));
+      const payload = JSON.parse(JSON.stringify(create.mock.calls[0][0]));
+      expect(payload).toMatchObject({
+        llm_provider: provider,
+        llm_model: model,
+        max_llm_calls: 25,
+      });
+      expect(payload).not.toHaveProperty('api_key');
+      expect(payload.bidders[0].agent_id).toBe(uploaded.id);
+      expect(payload.bidders[0]).not.toHaveProperty('strategy');
+    },
+  );
+
+  it.each([
+    [undefined, 'OpenAI', 'test-model'],
+    ['openrouter', 'OpenRouter', 'openai/test-model'],
+  ] as const)(
+    'uses the pinned %s run provider for step and execute, clearing its key when leaving',
+    async (provider, name, model) => {
+      let current: Run = {
+        ...created,
+        llm_provider: provider,
+        llm_model: model,
+        max_llm_calls: 8,
+        next_actor: 'auctioneer',
+        bidders: created.bidders.map((bidder, i) =>
+          i === 0 ? { ...bidder, agent_id: uploaded.id, agent_kind: 'markdown' } : bidder,
+        ),
+      };
+      const fetchMock = mockFetch((url, options) => {
+        if (url.endsWith('/advance') && options?.method === 'POST') {
+          current = {
+            ...current,
+            status: 'collecting',
+            next_actor: current.next_actor === 'auctioneer' ? 'bidder_1' : 'bidder_2',
+            event_count: current.event_count + 1,
+          };
+          return respond(current);
+        }
+        if (url.endsWith('/execute') && options?.method === 'POST') return respond(current);
+        return runRoutes(current)(url);
+      });
+      render(<App />);
+      await userEvent.click(await screen.findByRole('button', { name: /GPU time allocation/ }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Run to end' }));
+      expect(
+        await screen.findByText(`Enter your ${name} API key for this bidder’s turn.`),
+      ).toBeVisible();
+      expect(fetchMock.mock.calls.some(([url]) => url.endsWith('/execute'))).toBe(false);
+      await userEvent.type(
+        await screen.findByLabelText(`Your ${name} API key`),
+        'unit-test-transient',
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Step once →' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Step once →' }));
+      const advances = fetchMock.mock.calls
+        .filter(([url]) => url.endsWith('/advance'))
+        .map(([, options]) => JSON.parse(options?.body as string));
+      expect(advances).toEqual([
+        { expected_event_count: 1 },
+        { expected_event_count: 2, api_key: 'unit-test-transient', model },
+      ]);
+      await userEvent.click(screen.getByRole('button', { name: 'Run to end' }));
+      const execute = fetchMock.mock.calls.find(([url]) => url.endsWith('/execute'));
+      expect(JSON.parse(String(execute?.[1]?.body))).toEqual({
+        expected_event_count: 3,
+        model,
+        api_key: 'unit-test-transient',
+      });
+      await userEvent.click(screen.getByRole('button', { name: 'Auction runs' }));
+      await userEvent.click(await screen.findByRole('button', { name: /GPU time allocation/ }));
+      expect(await screen.findByLabelText(`Your ${name} API key`)).toHaveValue('');
+    },
+  );
 
   it('uploads the original text and file type to the strategy library', async () => {
     const fetchMock = mockFetch((url, options) => {

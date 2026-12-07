@@ -4,12 +4,15 @@ import type {
   Bidder,
   BidderStrategy,
   BundleValue,
+  DefaultModels,
   Item,
   MechanismName,
   LabStrategy,
   StrategyCatalog,
   RunConfig,
 } from './api';
+import { fallbackModels, providerNames } from './api';
+import ProviderModelFields from './ProviderModelFields';
 import { isOpenAuction, mechanismInfo, strategyInfo } from './auction-options';
 
 const MAX_CREDITS = 1_000_000_000;
@@ -199,13 +202,13 @@ export function Setup({
   busy,
   assets = [],
   catalog = {},
-  defaultModel = '',
+  defaultModels = fallbackModels,
 }: {
   onCreate: (config: RunConfig) => void;
   busy: boolean;
   assets?: LabStrategy[];
   catalog?: StrategyCatalog;
-  defaultModel?: string;
+  defaultModels?: DefaultModels;
 }) {
   const [config, setConfig] = useState<Draft>(defaults);
   const [error, setError] = useState('');
@@ -214,6 +217,8 @@ export function Setup({
     'signal_update',
   );
   const { mechanism, bidders, items } = config;
+  const provider = config.llm_provider ?? 'openai';
+  const model = config.llm_model ?? defaultModels[provider];
   const info = mechanismInfo[mechanism];
   const isXor = info.kind === 'xor';
   const isOpen = isOpenAuction(mechanism);
@@ -354,7 +359,8 @@ export function Setup({
         : {}),
       ...(hasMarkdown
         ? {
-            llm_model: (config.llm_model ?? defaultModel).trim(),
+            llm_provider: provider,
+            llm_model: model.trim(),
             max_llm_calls: config.max_llm_calls ?? 25,
           }
         : {}),
@@ -416,24 +422,18 @@ export function Setup({
           </div>
           {hasMarkdown && (
             <>
-              <label htmlFor="llm-model">
-                OpenAI model
-                <input
-                  id="llm-model"
-                  pattern={String.raw`[A-Za-z0-9][A-Za-z0-9._:\-]{0,127}`}
-                  name="llm_model"
-                  required
-                  maxLength={128}
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  disabled={busy}
-                  value={config.llm_model ?? defaultModel}
-                  onChange={(event) => setConfig({ ...config, llm_model: event.target.value })}
-                />
-              </label>
+              <ProviderModelFields
+                provider={provider}
+                model={model}
+                disabled={busy}
+                onProviderChange={(llm_provider) =>
+                  setConfig({ ...config, llm_provider, llm_model: defaultModels[llm_provider] })
+                }
+                onModelChange={(llm_model) => setConfig({ ...config, llm_model })}
+              />
               <CreditField
                 id="max-llm-calls"
-                label="Maximum OpenAI calls"
+                label={`Maximum ${providerNames[provider]} calls`}
                 min={1}
                 max={1000}
                 value={config.max_llm_calls ?? 25}
@@ -688,7 +688,7 @@ export function Setup({
                             {assets.map((asset) => (
                               <option key={asset.id} value={asset.id}>
                                 {asset.name} · v{asset.version} ·{' '}
-                                {asset.kind === 'python' ? 'Python' : 'OpenAI'}
+                                {asset.kind === 'python' ? 'Python' : 'Markdown'}
                               </option>
                             ))}
                           </optgroup>
@@ -698,7 +698,7 @@ export function Setup({
                         {asset
                           ? asset.kind === 'python'
                             ? 'Runs the uploaded Python class.'
-                            : 'Sends this bidder’s observation and instructions to OpenAI.'
+                            : `Sends this bidder’s observation and instructions to ${providerNames[provider]}.`
                           : strategyInfo[strategy]?.description}
                       </small>
                     </div>

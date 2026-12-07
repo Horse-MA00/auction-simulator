@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ApiError, request } from './api';
-import type { LabStrategy } from './api';
+import { ApiError, providerNames, request } from './api';
+import type { DefaultModels, LabStrategy, LlmProvider } from './api';
 import AccountComparisonHistory from './AccountComparisonHistory';
+import ProviderModelFields from './ProviderModelFields';
 import './comparison.css';
 
 const mechanisms = {
@@ -17,6 +18,7 @@ interface Trial {
   mechanism: Mechanism;
   agent_id: string | null;
   version: number | null;
+  provider?: LlmProvider | null;
   model: string | null;
   run_id: string;
   completed: boolean;
@@ -33,6 +35,7 @@ interface SealedGroup {
   mechanism: Mechanism;
   count: number;
   total: number;
+  provider?: LlmProvider | null;
   model: string | null;
   arms: { id: string | null; label: string; markdown: boolean }[];
   slots: { scenario_index: number; agent_id: string | null; request_id: string }[];
@@ -48,11 +51,11 @@ function pendingSlots(group: SealedGroup) {
   );
 }
 
-async function postPlanned<T>(path: string, body: string) {
+async function postPlanned<T>(path: string, body: string, isMounted: () => boolean) {
   // A lost response can arrive after settlement. Reuse one identifier on every retry.
   const deadline = Date.now() + 30_000;
   let networkRetry = true;
-  while (true) {
+  while (isMounted()) {
     try {
       return await request<T>(path, { method: 'POST', body });
     } catch (error) {
@@ -70,15 +73,17 @@ async function postPlanned<T>(path: string, body: string) {
       await new Promise((resolve) => setTimeout(resolve, 1000));
     }
   }
+  throw new Error('The comparison was closed.');
 }
 
-function exportTrials(rows: Trial[]) {
+function exportTrials(rows: Trial[], provider: LlmProvider) {
   const columns: (keyof Trial)[] = [
     'seed',
     'scenario_index',
     'mechanism',
     'agent_id',
     'version',
+    'provider',
     'model',
     'run_id',
     'completed',
@@ -91,7 +96,7 @@ function exportTrials(rows: Trial[]) {
   const lines = rows.map((row) =>
     columns
       .map((key) => {
-        const value = row[key];
+        const value = key === 'provider' && row.model ? (row.provider ?? provider) : row[key];
         if (typeof value !== 'string') return String(value ?? '');
         const safe = /^[\s]*[=+@-]/.test(value) ? "'" + value : value;
         return '"' + safe.replaceAll('"', '""') + '"';
@@ -110,9 +115,11 @@ function exportTrials(rows: Trial[]) {
 function ResultTable({
   rows,
   arms,
+  provider,
 }: {
   rows: Trial[];
   arms: { id: string | null; label: string }[];
+  provider: LlmProvider;
 }) {
   const completeScenarios = new Set(
     rows.filter((row) => row.completed).map((row) => row.scenario_index),
@@ -235,7 +242,11 @@ function ResultTable({
           </table>
         </div>
       </details>
-      <button className="button secondary" type="button" onClick={() => exportTrials(rows)}>
+      <button
+        className="button secondary"
+        type="button"
+        onClick={() => exportTrials(rows, provider)}
+      >
         Download trial CSV
       </button>
     </section>
@@ -244,16 +255,17 @@ function ResultTable({
 
 export default function Comparison({
   strategies,
-  defaultModel,
+  defaultModels,
 }: {
   strategies: LabStrategy[];
-  defaultModel: string;
+  defaultModels: DefaultModels;
 }) {
   const [mechanism, setMechanism] = useState<Mechanism>('first_price_sealed_bid');
   const [selected, setSelected] = useState<string[]>([]);
   const [seed, setSeed] = useState('0');
   const [count, setCount] = useState('3');
-  const [model, setModel] = useState(defaultModel);
+  const [provider, setProvider] = useState<LlmProvider>('openai');
+  const [model, setModel] = useState(defaultModels.openai);
   const [apiKey, setApiKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
@@ -281,9 +293,12 @@ export default function Comparison({
         .length
     : Math.min(10, Math.max(0, Number(count))) * markdownCount;
   const showKey = saved ? modelCalls > 0 : markdownCount > 0;
+  const pinnedProvider = saved ? (saved.provider ?? 'openai') : provider;
+  const providerName = providerNames[pinnedProvider];
 
   async function openSaved(id: string) {
     if (running.current) return;
+    setApiKey('');
     setOpening(true);
     try {
       const group = await request<SealedGroup>('/lab/comparisons/' + encodeURIComponent(id));
@@ -294,8 +309,9 @@ export default function Comparison({
       setSeed(String(group.seed));
       setCount(String(group.count));
       setSelected(group.arms.flatMap((arm) => (arm.id ? [arm.id] : [])));
-      setModel(group.model || defaultModel);
-      setApiKey('');
+      const savedProvider = group.provider ?? 'openai';
+      setProvider(savedProvider);
+      setModel(group.model ?? defaultModels[savedProvider]);
       setError('');
       setStatus(
         `Opened saved comparison · ${group.rows.length} of ${group.total} trials recorded.`,
@@ -319,6 +335,7 @@ export default function Comparison({
     running.current = true;
     stopRequested.current = false;
     let attempted = saved?.rows.length ?? 0;
+    const isMounted = () => mounted.current;
     try {
       let group: SealedGroup;
       if (saved) {
@@ -330,7 +347,7 @@ export default function Comparison({
           mechanism,
           count: Number(count),
           agent_ids: chosen.map((asset) => asset.id),
-          ...(markdownCount ? { model } : {}),
+          ...(markdownCount ? { provider, model } : {}),
         };
         const serialized = JSON.stringify(design);
         if (pendingCreation.current?.design !== serialized)
@@ -338,6 +355,7 @@ export default function Comparison({
         group = await postPlanned<SealedGroup>(
           '/lab/comparisons',
           JSON.stringify({ ...design, id: pendingCreation.current.id }),
+          isMounted,
         );
         pendingCreation.current = null;
         if (mounted.current) setHistoryVersion((version) => version + 1);
@@ -345,6 +363,11 @@ export default function Comparison({
       if (!mounted.current) return;
       setSaved(group);
       attempted = group.rows.length;
+      if (group.model && (group.provider ?? 'openai') !== pinnedProvider) {
+        throw new Error(
+          'The saved comparison uses a different provider. Enter its API key to resume.',
+        );
+      }
       for (const slot of pendingSlots(group)) {
         const arm = group.arms.find((candidate) => candidate.id === slot.agent_id)!;
         if (stopRequested.current) {
@@ -353,15 +376,20 @@ export default function Comparison({
         }
         setStatus('Running trial ' + (attempted + 1) + ' of ' + group.total + ' · ' + arm.label);
         if (arm.markdown && !apiKey.trim())
-          throw new Error('Enter an OpenAI API key to continue the remaining Markdown trials.');
+          throw new Error(
+            `Enter your ${providerName} API key to continue the remaining Markdown trials.`,
+          );
         const result = await postPlanned<Trial>(
           '/lab/comparison/trials',
           JSON.stringify({
             ...slot,
             mechanism: group.mechanism,
             seed: group.seed,
-            ...(arm.markdown ? { model: group.model, api_key: apiKey.trim() } : {}),
+            ...(arm.markdown
+              ? { provider: pinnedProvider, model: group.model, api_key: apiKey.trim() }
+              : {}),
           }),
+          isMounted,
         );
         if (!mounted.current) return;
         attempted++;
@@ -401,7 +429,7 @@ export default function Comparison({
           <p>
             {mechanisms[saved.mechanism]} · Seed {saved.seed} · {saved.count} scenarios ·{' '}
             {saved.arms.map((arm) => arm.label).join(', ')}
-            {saved.model && ' · ' + saved.model}
+            {saved.model && ` · ${providerName} · ${saved.model}`}
           </p>
         ) : (
           <>
@@ -441,6 +469,13 @@ export default function Comparison({
                               ? [...selected, asset.id]
                               : selected.filter((id) => id !== asset.id),
                           );
+                          if (
+                            !e.target.checked &&
+                            asset.kind === 'markdown' &&
+                            markdownCount === 1
+                          ) {
+                            setApiKey('');
+                          }
                           setError('');
                         }}
                       />
@@ -479,39 +514,42 @@ export default function Comparison({
                 />
               </label>
               {markdownCount > 0 && (
-                <label>
-                  OpenAI model
-                  <input
-                    name="model"
-                    value={model}
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    required
-                    disabled={busy}
-                    onChange={(e) => setModel(e.target.value)}
-                  />
-                </label>
+                <ProviderModelFields
+                  provider={provider}
+                  model={model}
+                  disabled={busy || opening}
+                  onProviderChange={(value) => {
+                    setApiKey('');
+                    setProvider(value);
+                    setModel(defaultModels[value]);
+                  }}
+                  onModelChange={setModel}
+                />
               )}
             </div>
           </>
         )}
         {showKey && (
           <label>
-            OpenAI API key
+            {providerName} API key
             <input
               type="password"
-              name="openai-key"
+              name="provider-key"
               autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              maxLength={1024}
               required
               value={apiKey}
-              disabled={busy}
+              disabled={busy || opening}
               onChange={(e) => setApiKey(e.target.value)}
             />
           </label>
         )}
         {showKey && (
           <p>
-            Up to {modelCalls} OpenAI calls using your key. Each Markdown trial allows one call.
+            Up to {modelCalls} {providerName} {modelCalls === 1 ? 'call' : 'calls'} using your key.
+            Each Markdown trial allows one call.
           </p>
         )}
         {error && (
@@ -555,7 +593,9 @@ export default function Comparison({
         </div>
       </form>
       <p role="status">{status}</p>
-      {saved && saved.rows.length > 0 && <ResultTable rows={saved.rows} arms={saved.arms} />}
+      {saved && saved.rows.length > 0 && (
+        <ResultTable rows={saved.rows} arms={saved.arms} provider={pinnedProvider} />
+      )}
     </section>
   );
 }

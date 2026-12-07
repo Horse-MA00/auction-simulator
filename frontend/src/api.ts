@@ -38,6 +38,13 @@ export interface LabStrategySource extends LabStrategy {
   source: string;
 }
 export type StrategyCatalog = Partial<Record<MechanismName, BidderStrategy[]>>;
+export type LlmProvider = 'openai' | 'openrouter';
+export type DefaultModels = Record<LlmProvider, string>;
+export const providerNames: Record<LlmProvider, string> = {
+  openai: 'OpenAI',
+  openrouter: 'OpenRouter',
+};
+export const fallbackModels: DefaultModels = { openai: '', openrouter: 'openai/gpt-4o-mini' };
 export interface User {
   id: string;
   username: string;
@@ -79,6 +86,7 @@ export interface RunConfig {
   max_price?: number | null;
   items?: Item[] | null;
   value_model?: 'private' | 'common_value_average';
+  llm_provider?: LlmProvider | null;
   llm_model?: string | null;
   max_llm_calls?: number | null;
 }

@@ -34,7 +34,8 @@ STRATEGIES = {
 }
 SIGNAL_STRATEGIES = ("signal_update", "signal_fixed")
 AgentKind = Literal["python", "markdown"]
-ModelName = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")]
+ProviderName = Literal["openai", "openrouter"]
+ModelName = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")]
 AgentId = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
 CallLimit = Annotated[int, Field(strict=True, ge=1, le=1000)]
 
@@ -94,6 +95,7 @@ class RunConfig(StrictModel):
     max_price: Credits | None = None
     price_step: Annotated[int, Field(strict=True, ge=1, le=MAX_CREDITS)] | None = None
     value_model: ValueModel = "private"
+    llm_provider: ProviderName | None = None
     llm_model: ModelName | None = None
     max_llm_calls: CallLimit | None = None
 
@@ -282,6 +284,7 @@ class RunView(StrictModel):
     price_step: Credits | None = None
     value_max: Credits | None = None
     value_model: ValueModel = "private"
+    llm_provider: ProviderName | None = None
     llm_model: ModelName | None = None
     max_llm_calls: CallLimit | None = None
     trial: TrialMetadata | None = None

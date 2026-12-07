@@ -8,6 +8,12 @@ from backend.auction_sim import external_agents
 from backend.auction_sim.agents import Observation
 from backend.auction_sim.external_agents import run_external, validate_source
 
+ROUTER = {
+    "provider": "openrouter",
+    "api_key": "sk-or-v1-unit-test-only",
+    "model": "example/test-model",
+}
+
 PROGRAM = """class Strategy:
     def act(self, observation):
         return {"type": "bid", "payload": {"amount": min(
@@ -79,18 +85,26 @@ def mock_provider(monkeypatch, envelope, *, http_status=200):
     return captured
 
 
-def call_provider(observation, usage=None):
+def call_provider(observation, usage=None, *, api_key="private-test-key", model="test-model", **kw):
     return run_external(
         "markdown",
         "Bid your valuation.",
         observation,
-        api_key="private-test-key",
-        model="test-model",
+        api_key=api_key,
+        model=model,
         usage=usage,
+        **kw,
     )
 
 
-def test_markdown_uses_structured_decisions_and_minimal_observation(monkeypatch, observation):
+@pytest.mark.parametrize(
+    ("options", "host", "path"),
+    [({}, "api.openai.com", "/v1/responses"), (ROUTER, "openrouter.ai", "/api/v1/responses")],
+    ids=["default-openai", "openrouter"],
+)
+def test_markdown_uses_structured_decisions_and_minimal_observation(
+    monkeypatch, observation, options, host, path
+):
     decision = {"type": "bid", "payload": {"amount": 65}}
     envelope = {
         "status": "completed",
@@ -112,18 +126,24 @@ def test_markdown_uses_structured_decisions_and_minimal_observation(monkeypatch,
     }
     request = mock_provider(monkeypatch, envelope)
     usage = {}
-    assert call_provider(observation, usage) == {
+    assert call_provider(observation, usage, **options) == {
         **decision,
         "summary": "I chose an affordable bid.",
     }
     assert usage == {"input_tokens": 90, "output_tokens": 11}
-    assert request["host"] == "api.openai.com"
-    assert (request["method"], request["path"]) == ("POST", "/v1/responses")
-    assert request["headers"]["Authorization"] == "Bearer private-test-key"
+    assert request["host"] == host
+    assert (request["method"], request["path"]) == ("POST", path)
+    api_key = options.get("api_key", "private-test-key")
+    assert request["headers"]["Authorization"] == f"Bearer {api_key}"
     body = request["body"]
-    assert body["model"] == "test-model"
+    assert body["model"] == options.get("model", "test-model")
+    if options:
+        assert body["provider"] == {"require_parameters": True}
+    else:
+        assert "provider" not in body
     assert body["store"] is False and body["text"]["format"]["strict"] is True
-    assert "private-test-key" not in json.dumps(body)
+    assert body["text"]["format"]["type"] == "json_schema"
+    assert api_key not in json.dumps(body)
     inputs = json.loads(body["input"])
     assert inputs["agent_instructions"] == "Bid your valuation."
     assert inputs["observation"]["budget"] == 70
@@ -174,3 +194,80 @@ def test_rejected_key_and_blank_key_do_not_log_credential(monkeypatch, observati
     assert captured["closed"]
     with pytest.raises(ValueError, match="Enter your OpenAI API key"):
         run_external("markdown", "Act", observation, model="test")
+
+
+@pytest.mark.parametrize(
+    ("provider", "api_key"),
+    [
+        ("openai", ROUTER["api_key"]),
+        ("openrouter", "sk-proj-unit-test-only"),
+        ("openrouter", "sk-or-v1-"),
+        ("openrouter", "sk-or-v1-contains whitespace"),
+        ("openrouter", None),
+        ("https://untrusted.example", ROUTER["api_key"]),
+    ],
+)
+def test_invalid_provider_credentials_are_rejected_before_connecting(
+    monkeypatch, observation, provider, api_key
+):
+    request = mock_provider(monkeypatch, {})
+    with pytest.raises(ValueError) as error:
+        call_provider(observation, provider=provider, api_key=api_key)
+    assert not request
+    if api_key:
+        assert api_key not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("http_status", "status", "message"),
+    [
+        (400, "request_rejected", "structured output"),
+        (401, "key_rejected", "API key"),
+        (402, "payment_required", "credits"),
+        (403, "key_rejected", "permissions"),
+        (404, "request_rejected", "model access"),
+        (408, "timeout", "timed out"),
+        (429, "rate_limited", "rate limit"),
+    ],
+)
+def test_openrouter_http_failures(monkeypatch, observation, http_status, status, message):
+    request = mock_provider(
+        monkeypatch, {"error": {"message": ROUTER["api_key"]}}, http_status=http_status
+    )
+    with pytest.raises(external_agents.AgentFailure, match=message) as error:
+        call_provider(observation, **ROUTER)
+    assert error.value.status == status
+    assert "OpenRouter" in str(error.value)
+    assert ROUTER["api_key"] not in str(error.value)
+    assert request["closed"]
+
+
+def test_openrouter_discards_private_generation_error(monkeypatch, observation):
+    mock_provider(
+        monkeypatch,
+        {"status": "failed", "error": {"code": "server_error", "message": ROUTER["api_key"]}},
+    )
+    with pytest.raises(external_agents.AgentFailure, match="OpenRouter") as error:
+        call_provider(observation, **ROUTER)
+    assert error.value.status == "failed"
+    assert ROUTER["api_key"] not in str(error.value)
+
+
+def test_provider_cannot_echo_credential_in_action_payload(monkeypatch, observation):
+    text = json.dumps({
+        "decision": {"type": "abstain", "payload": {"reason": ROUTER["api_key"]}},
+        "summary": "I chose to abstain.",
+    })
+    mock_provider(monkeypatch, {"status": "completed", "output": [
+        {"type": "message", "content": [{"type": "output_text", "text": text}]},
+    ]})
+    with pytest.raises(external_agents.AgentFailure, match="invalid decision") as error:
+        call_provider(observation, **ROUTER)
+    assert ROUTER["api_key"] not in str(error.value)
+
+
+def test_redirect_is_a_failed_request(monkeypatch, observation):
+    request = mock_provider(monkeypatch, {}, http_status=307)
+    with pytest.raises(ValueError, match=r"OpenRouter request failed \(HTTP 307\)"):
+        call_provider(observation, **ROUTER)
+    assert request["host"] == "openrouter.ai" and request["closed"]

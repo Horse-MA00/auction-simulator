@@ -11,6 +11,7 @@ afterEach(() => {
 it('refreshes attempts after a failed turn with no new auction event', async () => {
   const data = {
     total: 1,
+    provider: 'openrouter',
     model: 'test-model',
     calls_used: 1,
     max_calls: 1,
@@ -33,6 +34,7 @@ it('refreshes attempts after a failed turn with no new auction event', async () 
   const view = render(<AgentAttempts {...props} busy />);
   expect(await screen.findByText(/Agent activity .*In progress/)).toBeInTheDocument();
   expect(screen.getByText('0 remaining')).toBeInTheDocument();
+  expect(screen.getByText(/1 of 1 OpenRouter calls used/)).toBeVisible();
   data.attempts[0].status = 'key_rejected';
   data.attempts[0].duration_ms = 400;
   view.rerender(<AgentAttempts {...props} busy={false} />);

@@ -194,7 +194,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
     @app.get("/api/lab/catalog")
     def strategy_catalog(viewer: dict = Depends(user)):
-        return {"mechanisms": STRATEGIES, "default_model": lab.DEFAULT_MODEL}
+        return {"mechanisms": STRATEGIES, "default_model": lab.DEFAULT_MODEL,
+                "default_models": lab.DEFAULT_MODELS}
 
     # Authentication accepts only active lab administrators, including for downloads.
     @app.get("/api/lab/published", dependencies=[Depends(user)])

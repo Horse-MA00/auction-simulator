@@ -8,12 +8,13 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from .access import require_access
 from .errors import InvalidAction
-from .external_agents import validate_source
+from .external_agents import provider_name, validate_provider_key, validate_source
 from .models import ExecutionOptions, StrategyUpload
 from .storage import timestamp
 
 PUBLIC_COLUMNS = "id, name, kind, version, sha256, created_at"
 DEFAULT_MODEL = "gpt-5.4-mini-2026-03-17"
+DEFAULT_MODELS = {"openai": DEFAULT_MODEL, "openrouter": "openai/gpt-4o-mini"}
 # Both runtimes have a shorter deadline. After worker loss the same turn can be retried.
 LEASE_SECONDS = 120
 # Every library starts with this Agent Markdown so an LLM bidder is available without an upload.
@@ -31,6 +32,9 @@ def scoped_id(kind: str, owner: str, request_id) -> str:
 
 
 def design_digest(fields: dict) -> str:
+    # Omission and explicit OpenAI must still match the hashes of existing comparison plans.
+    if "provider" in fields and fields["provider"] in (None, "openai"):
+        fields = {key: value for key, value in fields.items() if key != "provider"}
     return hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
 
 
@@ -163,10 +167,11 @@ def bind_strategies(conn, config: dict, viewer: dict | None):
         if row["kind"] == "markdown":
             has_model = True
     if has_model:
-        config.setdefault("llm_model", DEFAULT_MODEL)
+        provider = config.setdefault("llm_provider", "openai")
+        config.setdefault("llm_model", DEFAULT_MODELS[provider])
         config.setdefault("max_llm_calls", 25)
-    elif "llm_model" in config or "max_llm_calls" in config:
-        raise ValueError("OpenAI settings require a Markdown bidder")
+    elif {"llm_provider", "llm_model", "max_llm_calls"} & config.keys():
+        raise ValueError("Model settings require a Markdown bidder")
 
 
 def claim(conn, state: dict, seat: dict, options: ExecutionOptions) -> tuple[str, str]:
@@ -185,8 +190,9 @@ def claim(conn, state: dict, seat: dict, options: ExecutionOptions) -> tuple[str
         raise TurnConflict("An agent is already acting. Refresh the run before retrying.")
     model = None
     if seat["agent_kind"] == "markdown":
-        if not options.api_key or not options.api_key.get_secret_value().strip():
-            raise InvalidAction("Enter your OpenAI API key for this bidder")
+        provider = state.get("llm_provider", "openai")
+        key = options.api_key.get_secret_value() if options.api_key else None
+        validate_provider_key(provider, key)
         model = state["llm_model"]
         if options.model is not None and model != options.model:
             raise InvalidAction("The selected model must match the run configuration")
@@ -195,7 +201,7 @@ def claim(conn, state: dict, seat: dict, options: ExecutionOptions) -> tuple[str
             (run_id,),
         ).fetchone()["n"]
         if calls >= state["max_llm_calls"]:
-            raise InvalidAction("This run has reached its OpenAI call limit")
+            raise InvalidAction(f"This run has reached its {provider_name(provider)} call limit")
     source = conn.execute(
         "SELECT source FROM lab_strategies WHERE id=? AND owner_id=?",
         (seat["agent_id"], state["agent_owner"]),
@@ -227,13 +233,19 @@ def finish(conn, attempt: str, status: str, elapsed: int, usage: dict):
     ).rowcount
 
 
-def attempts(conn, run_id: str) -> list[dict]:
+def _attempt_rows(rows, state: dict) -> list[dict]:
+    # Every model attempt shares the provider pinned in the run creation event.
+    provider = state.get("llm_provider", "openai")
+    return [{**row, "provider": provider if row["model"] else None} for row in rows]
+
+
+def attempts(conn, state: dict) -> list[dict]:
     rows = conn.execute(
         "SELECT actor,round,revision,agent_id,model,started,status,duration_ms,input_tokens,"
         "output_tokens FROM agent_attempts WHERE run_id=? ORDER BY revision,started,id",
-        (run_id,),
+        (state["id"],),
     )
-    return [dict(row) for row in rows]
+    return _attempt_rows(rows, state)
 
 
 def attempt_summary(store, run_id: str, viewer: dict) -> dict:
@@ -256,9 +268,10 @@ def attempt_summary(store, run_id: str, viewer: dict) -> dict:
         limit = state.get("max_llm_calls")
         return {
             "total": counts["total"],
+            "provider": state.get("llm_provider", "openai") if state.get("llm_model") else None,
             "model": state.get("llm_model"),
             "calls_used": counts["calls_used"],
             "max_calls": limit,
             "calls_remaining": limit - counts["calls_used"] if limit is not None else None,
-            "attempts": [dict(row) for row in rows],
+            "attempts": _attempt_rows(rows, state),
         }

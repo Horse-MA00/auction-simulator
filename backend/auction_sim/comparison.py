@@ -8,8 +8,17 @@ from pydantic import Field, SecretStr
 
 from . import lab
 from .access import require_admin
-from .lab import DEFAULT_MODEL, TurnConflict
-from .models import AgentId, BidderConfig, ExecutionOptions, ModelName, RunConfig, StrictModel
+from .external_agents import validate_provider_key
+from .lab import TurnConflict
+from .models import (
+    AgentId,
+    BidderConfig,
+    ExecutionOptions,
+    ModelName,
+    ProviderName,
+    RunConfig,
+    StrictModel,
+)
 from .receiver import Receiver
 
 FocalMechanism = Literal["first_price_sealed_bid", "second_price_sealed_bid", "all_pay_sealed_bid"]
@@ -23,6 +32,7 @@ class TrialRequest(StrictModel):
     scenario_index: Annotated[int, Field(strict=True, ge=0, lt=10)]
     mechanism: FocalMechanism
     agent_id: AgentId | None = None
+    provider: ProviderName | None = None
     model: ModelName | None = None
     api_key: SecretStr | None = Field(default=None, max_length=1024)
 
@@ -47,12 +57,14 @@ def trial_config(trial: TrialRequest, markdown: bool) -> RunConfig:
             )
         )
     # The item description shown to bidders is independent of the experiment arm.
+    provider = trial.provider or "openai"
     return RunConfig(
         item_name="GPU time allocation",
         bidders=bidders,
         value_max=VALUE_MAX,
         mechanism=trial.mechanism,
-        llm_model=(trial.model or DEFAULT_MODEL) if markdown else None,
+        llm_provider=provider if markdown else None,
+        llm_model=(trial.model or lab.DEFAULT_MODELS[provider]) if markdown else None,
         max_llm_calls=1 if markdown else None,
     )
 
@@ -69,8 +81,11 @@ def run_trial(receiver: Receiver, trial: TrialRequest, viewer: dict) -> dict:
         if asset is None:
             raise ValueError("Choose a strategy from your library")
     markdown = asset is not None and asset["kind"] == "markdown"
-    if markdown and (not trial.api_key or not trial.api_key.get_secret_value().strip()):
-        raise ValueError("Enter an OpenAI API key for the Markdown trial")
+    if markdown:
+        key = trial.api_key.get_secret_value() if trial.api_key else None
+        validate_provider_key(trial.provider or "openai", key)
+    elif trial.provider is not None:
+        raise ValueError("Selecting a provider requires a Markdown bidder")
     config = trial_config(trial, markdown)
     # Scope transport retries to this account, then check that the settings match.
     run_id = lab.scoped_id("trial", viewer["id"], trial.request_id)
@@ -119,12 +134,14 @@ def run_trial(receiver: Receiver, trial: TrialRequest, viewer: dict) -> dict:
 
 def trial_result(state: dict, error: str | None = None) -> dict:
     seat = next(bidder for bidder in state["bidders"] if bidder["id"] == "aster")
+    provider = state.get("llm_provider", "openai") if seat.get("agent_kind") == "markdown" else None
     row = {
         "seed": state["trial"]["seed"],
         "scenario_index": state["trial"]["scenario_index"],
         "mechanism": state["mechanism"],
         "agent_id": seat.get("agent_id"),
         "version": seat.get("agent_version"),
+        "provider": provider,
         "model": state.get("llm_model"),
         "run_id": state["id"],
     }

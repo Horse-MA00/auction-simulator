@@ -1,5 +1,7 @@
 """A fresh login can reopen a whole comparison without rerunning a bidder."""
 
+import hashlib
+import json
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
@@ -90,25 +92,38 @@ def test_recover_scored_and_failed_sealed_slots(tmp_path, monkeypatch):
         login(client, "researcher")
         asset = strategy(client, "markdown", "Agent.md")
         plan = {"id": str(uuid4()), "kind": "sealed", "seed": 42, "count": 1,
-                "mechanism": "second_price_sealed_bid", "agent_ids": [asset], "model": "model"}
+                "mechanism": "second_price_sealed_bid", "agent_ids": [asset],
+                "provider": "openrouter", "model": "openai/gpt-4o-mini"}
         created = client.post(GROUPS, json=plan).json()
         assert created["arms"][0]["label"] == "Fixed 80%"
         assert created["arms"][1]["markdown"] and created["rows"] == []
+        assert created["provider"] == "openrouter"
         assert client.post(GROUPS, json={**plan, "count": 2}).status_code == 409
+        assert client.post(GROUPS, json={**plan, "provider": "openai"}).status_code == 409
         assert client.post(GROUPS, json={**plan, "api_key": "forbidden"}).status_code == 422
         first, last = created["slots"]
         inputs = {"seed": plan["seed"], "mechanism": plan["mechanism"]}
         malformed = client.post(TRIALS, json={**first, **inputs, "scenario_index": 1})
         assert malformed.status_code == 409
+        baseline_with_provider = {**first, **inputs, "provider": "openrouter"}
+        assert client.post(TRIALS, json=baseline_with_provider).status_code == 422
+        py_asset = strategy(client, "python", "sealed_strategy.py")
+        assert client.post(GROUPS, json={**plan, "agent_ids": [py_asset]}).status_code == 422
 
-        def failure(*_args, **_kwargs):
-            raise ValueError("OpenAI quota or rate limit reached")
+        def failure(*args, **kwargs):
+            assert kwargs["provider"] == "openrouter" and kwargs["model"] == plan["model"]
+            raise ValueError("OpenRouter quota or rate limit reached")
 
         monkeypatch.setattr("backend.auction_sim.receiver.run_external", failure)
         success = client.post(TRIALS, json={**first, **inputs})
-        failed_form = {**last, **inputs, "model": "model", "api_key": "unused-test-secret"}
+        failed_form = {**last, **inputs, "model": plan["model"], "provider": "openrouter",
+                       "api_key": "sk-or-v1-unused-test-secret"}
+        different = {**failed_form, "provider": "openai", "api_key": "unused-test-secret"}
+        assert client.post(TRIALS, json=different).status_code == 409
+        assert client.post(TRIALS, json={**failed_form, "api_key": "wrong-key"}).status_code == 422
         failed = client.post(TRIALS, json=failed_form)
         assert success.json()["completed"] and not failed.json()["completed"]
+        assert success.json()["provider"] is None and failed.json()["provider"] == "openrouter"
         assert "quota" in failed.json()["error"]
         assert client.post(TRIALS, json=failed_form).json() == failed.json()
         expected = [success.json(), failed.json()]
@@ -125,6 +140,57 @@ def test_recover_scored_and_failed_sealed_slots(tmp_path, monkeypatch):
             assert fresh.get(run).status_code == 404
             assert fresh.get(run + "/replay").status_code == 404
     assert b"unused-test-secret" not in path.read_bytes()
+
+
+def test_legacy_sealed_group_and_trial_retry_with_explicit_openai(tmp_path, monkeypatch):
+    path = tmp_path / "legacy.sqlite3"
+    app = create_app(path)
+    calls = []
+
+    def respond(*args, **kwargs):
+        calls.append(kwargs["provider"])
+        return {"type": "bid", "payload": {"amount": 10}}
+
+    monkeypatch.setattr("backend.auction_sim.receiver.run_external", respond)
+    with TestClient(app) as client:
+        app.state.auth.create_admin("researcher", PASSWORD)
+        login(client, "researcher")
+        asset = strategy(client, "markdown", "Agent.md")
+        plan = {"id": str(uuid4()), "kind": "sealed", "seed": 42, "count": 1,
+                "mechanism": "first_price_sealed_bid", "agent_ids": [asset], "model": "model"}
+        created = client.post(GROUPS, json=plan).json()
+        slot = created["slots"][1]
+        trial = {**slot, "seed": plan["seed"], "mechanism": plan["mechanism"],
+                 "model": plan["model"], "api_key": "local-test-only"}
+        result = client.post(TRIALS, json=trial).json()
+        assert result["completed"] and calls == ["openai"]
+
+        # Restore pre-provider JSON shapes, and verify both hashes using the original algorithm.
+        with app.state.receiver.store.transaction() as conn:
+            for table, column, fields in [
+                ("comparison_groups", "request_digest", {k: v for k, v in plan.items()
+                                                        if k != "id"}),
+                ("comparison_members", "design_digest", {k: v for k, v in trial.items()
+                                                        if k not in ("request_id", "api_key")}),
+            ]:
+                digest = hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
+                assert conn.execute(f"SELECT 1 FROM {table} WHERE {column}=?", (digest,)).fetchone()
+            conn.execute("UPDATE comparison_groups SET settings=json_remove(settings,'$.provider')")
+            conn.execute("UPDATE runs SET state=json_remove(state,'$.llm_provider')")
+            conn.execute("UPDATE events SET data=json_remove(data,'$.payload.config.llm_provider') "
+                         "WHERE seq=1")
+
+    with TestClient(create_app(path)) as fresh:
+        login(fresh, "researcher")
+        group = fresh.post(GROUPS, json={**plan, "provider": "openai"})
+        assert group.status_code == 201 and group.json()["provider"] == "openai"
+        assert group.json()["rows"] == [result]
+        assert fresh.post(TRIALS, json={**trial, "provider": "openai"}).json() == result
+        run = f"/api/runs/{result['run_id']}"
+        assert fresh.get(run).json() == fresh.get(run + "/replay").json()
+        assert fresh.get(run).json()["llm_provider"] == "openai"
+        assert fresh.get(run + "/export").json()["agent_attempts"][0]["provider"] == "openai"
+        assert calls == ["openai"]
 
 
 def test_duplicate_post_from_two_tabs(tmp_path):

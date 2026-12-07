@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import type { FormEvent } from 'react';
-import { request } from './api';
+import { providerNames, request, type LlmProvider } from './api';
 import './comparison.css';
 
 type Kind = 'sealed' | 'sequential';
@@ -12,6 +12,8 @@ interface GroupSummary {
   total: number;
   mechanism?: string;
   checkpoint?: boolean;
+  provider?: LlmProvider | null;
+  model?: string | null;
 }
 
 function groupLabel(group: GroupSummary, kind: Kind) {
@@ -28,6 +30,9 @@ function groupLabel(group: GroupSummary, kind: Kind) {
   return [
     new Date(group.created_at).toLocaleString(),
     format,
+    kind === 'sealed' &&
+      group.model &&
+      `${providerNames[group.provider ?? 'openai']} · ${group.model}`,
     'seed ' + group.seed,
     group.total + (kind === 'sealed' ? ' planned trials' : ' planned campaigns'),
     group.id.slice(0, 8),

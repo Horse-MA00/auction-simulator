@@ -193,7 +193,7 @@ class Receiver:
             decision = run_external(
                 seat["agent_kind"], source, observation,
                 api_key=options.api_key.get_secret_value() if model and options.api_key else None,
-                model=model, usage=usage,
+                model=model, usage=usage, provider=state.get("llm_provider", "openai"),
             )
         except Exception as exc:
             status = exc.status if isinstance(exc, AgentFailure) else "failed"
@@ -284,7 +284,7 @@ class Receiver:
             return {
                 "schema_version": 2,
                 "run": account_view(state, viewer),
-                **({"agent_attempts": lab.attempts(conn, run_id)}
+                **({"agent_attempts": lab.attempts(conn, state)}
                    if state.get("agent_owner") and viewer and viewer["role"] == "admin" else {}),
                 "events": [
                     experiment_event(event) for event in self.store.events(conn, run_id)

@@ -76,15 +76,15 @@ Every successful step is committed before its API response is returned. `/advanc
 
 ## Strategy library and experiments
 
-The lab endpoints require an administrator session. All POST requests use the session CSRF token. `GET /lab/catalog` returns the built-in strategy choices by mechanism and the default model snapshot. `POST /lab/strategies` accepts JSON with `name`, `kind` (`python` or `markdown`) and the exact UTF-8 file contents in `source`. It returns immutable version metadata including `id`, `sha256` and `version`. `GET /lab/strategies` lists only the active account's assets.
+The lab endpoints require an administrator session. All POST requests use the session CSRF token. `GET /lab/catalog` returns the built-in strategy choices by mechanism, `default_models` by provider, and the original OpenAI `default_model`. `POST /lab/strategies` accepts JSON with `name`, `kind` (`python` or `markdown`) and the exact UTF-8 file contents in `source`. It returns immutable version metadata including `id`, `sha256` and `version`. `GET /lab/strategies` lists only the active account's assets.
 
-Pass `agent_id` in place of `strategy` on an experiment bidder. For Markdown seats, set the run's `llm_model` and `max_llm_calls` at creation (defaults `gpt-5.4-mini-2026-03-17` and 25). External seats support private-value experiments. The common-value benchmark uses its paired built-in policies.
+Pass `agent_id` in place of `strategy` on an experiment bidder. For Markdown seats, set `llm_provider` (`openai` or `openrouter`), `llm_model` and `max_llm_calls` at creation. An omitted provider selects OpenAI. Omit the model to use the selected provider’s catalog default. The default call limit is 25. External seats support private-value experiments. The common-value benchmark uses its paired built-in policies.
 
-For an external experiment, POST to the existing advance/execute endpoint with an optional JSON body. `expected_event_count` guards against stale commands. Pass `api_key` when the command will execute a Markdown bidder. A busy or stale turn returns HTTP 409; an invalid decision or provider error returns HTTP 422. A failure leaves committed earlier turns intact. A settled run can be replayed or exported without a key. Its administrator export adds `agent_attempts` with status, model, revision, token counts and elapsed time.
+For an external experiment, POST to the existing advance/execute endpoint with an optional JSON body. `expected_event_count` guards against stale commands. Pass a key for the run’s provider in `api_key` when the command will execute a Markdown bidder. A busy or stale turn returns HTTP 409; an invalid decision or provider error returns HTTP 422. A failure leaves committed earlier turns intact. A settled run can be replayed or exported without a key. Its administrator export adds `agent_attempts` with status, model, revision, token counts and elapsed time.
 
-The experiment owner can read `GET /runs/{run_id}/agent-attempts` during a run or after settlement. It returns the latest 20 attempts, the total count, and the run's OpenAI call budget, usage and remaining calls. Each attempt records its status and any available timing and token counts.
+The experiment owner can read `GET /runs/{run_id}/agent-attempts` during a run or after settlement. It returns the latest 20 attempts, the total count, and the run's model call budget, usage and remaining calls. Each attempt records its status and any available timing and token counts.
 
-`POST /lab/comparison/trials` runs one arm of a matched sealed-bid experiment. Supply a UUID in `request_id` and reuse that ID to retry the same trial. Use the same seed, scenario index and mechanism for each arm. The response includes the persisted run ID, completion status, focal utility, revenue and allocative efficiency. The comparison interface combines completed pairs and can export the per-trial rows.
+`POST /lab/comparison/trials` runs one arm of a matched sealed-bid experiment. Supply a UUID in `request_id` and reuse that ID to retry the same trial. Use the same seed, scenario index and mechanism for each arm. For a Markdown strategy, the sealed comparison group and its trial take `provider` and `model`. Supply `api_key` with the trial request. The response includes the persisted run ID, completion status, focal utility, revenue and allocative efficiency. The comparison interface combines completed pairs and can export the per-trial rows.
 
 ## Sequential auctions
 
@@ -98,7 +98,7 @@ Each run belongs to the administrator who created it. The focal bidder carries i
 
 ## Internal agent messages
 
-The orchestrator binds the sender identity independently of the message. The receiver then validates the envelope and action. Built-in agents, sandboxed Python strategies and Markdown/OpenAI adapters submit actions through this interface.
+The orchestrator binds the sender identity independently of the message. The receiver then validates the envelope and action. Built-in agents, sandboxed Python strategies and Markdown model adapters submit actions through this interface.
 
 | Field | Meaning |
 | --- | --- |

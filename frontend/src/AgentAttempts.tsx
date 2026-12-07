@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { request, type Bidder } from './api';
+import { providerNames, request, type Bidder, type LlmProvider } from './api';
 
 const outcomes: Record<string, string> = {
   running: 'In progress',
@@ -7,6 +7,8 @@ const outcomes: Record<string, string> = {
   invalid: 'Invalid action',
   failed: 'Execution failed',
   key_rejected: 'API key or permissions rejected',
+  payment_required: 'Insufficient provider credit',
+  request_rejected: 'Provider rejected the request',
   rate_limited: 'Rate limit or quota reached',
   timeout: 'Request timed out',
   incomplete: 'Incomplete model response',
@@ -27,6 +29,7 @@ interface Attempt {
 
 interface Summary {
   total: number;
+  provider?: LlmProvider | null;
   model: string | null;
   calls_used: number;
   max_calls: number | null;
@@ -79,7 +82,8 @@ export default function AgentAttempts({
     <div className="agent-attempts">
       {summary?.model && (
         <p>
-          {summary.model} · {summary.calls_used} of {summary.max_calls} OpenAI calls used ·{' '}
+          {summary.model} · {summary.calls_used} of {summary.max_calls}{' '}
+          {providerNames[summary.provider ?? 'openai']} calls used ·{' '}
           <strong>{summary.calls_remaining} remaining</strong>
         </p>
       )}

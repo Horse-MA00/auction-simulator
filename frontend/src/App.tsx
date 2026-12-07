@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, credits, humanize, request, SESSION_EXPIRED, setCsrfToken } from './api';
+import {
+  ApiError,
+  credits,
+  fallbackModels,
+  humanize,
+  providerNames,
+  request,
+  SESSION_EXPIRED,
+  setCsrfToken,
+} from './api';
 import type {
   AuctionEvent,
+  DefaultModels,
   LabStrategy,
   StrategyCatalog,
   Run,
@@ -141,7 +151,7 @@ function Workbench({
 }) {
   const [page, setPage] = useState<Destination | 'run'>('directory');
   const [assets, setAssets] = useState<LabStrategy[]>([]);
-  const [defaultModel, setDefaultModel] = useState('');
+  const [defaultModels, setDefaultModels] = useState(fallbackModels);
   const [catalog, setCatalog] = useState<StrategyCatalog | null>(null);
   const [labLoaded, setLabLoaded] = useState(false);
   const [labRequest, retryLab] = useState(0);
@@ -179,13 +189,21 @@ function Workbench({
     setError('');
     Promise.all([
       request<{ strategies: LabStrategy[] }>('/lab/strategies'),
-      request<{ mechanisms: StrategyCatalog; default_model: string }>('/lab/catalog'),
+      request<{
+        mechanisms: StrategyCatalog;
+        default_model: string;
+        default_models?: Partial<DefaultModels>;
+      }>('/lab/catalog'),
     ])
       .then(([library, builtin]) => {
         if (!active) return;
         setAssets(library.strategies);
         setCatalog(builtin.mechanisms);
-        setDefaultModel(builtin.default_model);
+        setDefaultModels({
+          ...fallbackModels,
+          openai: builtin.default_model,
+          ...builtin.default_models,
+        });
         setLabLoaded(true);
       })
       .catch((cause) => {
@@ -368,6 +386,7 @@ function Workbench({
 
   const hasMarkdown = !!run?.bidders.some((bidder) => bidder.agent_kind === 'markdown');
   const hasExternal = !!run?.bidders.some((bidder) => bidder.agent_id);
+  const providerName = providerNames[run?.llm_provider ?? 'openai'];
   useEffect(() => {
     if (run?.status === 'settled') setApiKey('');
   }, [run?.status]);
@@ -384,7 +403,7 @@ function Workbench({
             (bidder) => bidder.id === run.next_actor && bidder.agent_kind === 'markdown',
           ));
       if (usesKey && !apiKey.trim()) {
-        setError('Enter your OpenAI API key for this bidder’s turn.');
+        setError(`Enter your ${providerName} API key for this bidder’s turn.`);
         setPlaying(false);
         keyInput.current?.focus();
         return;
@@ -414,7 +433,7 @@ function Workbench({
         setBusy(false);
       }
     },
-    [refresh, run, replayThrough, apiKey, hasMarkdown, hasExternal],
+    [refresh, run, replayThrough, apiKey, hasMarkdown, hasExternal, providerName],
   );
 
   useEffect(() => {
@@ -592,7 +611,7 @@ function Workbench({
             ) : page === 'published' ? (
               <PublishedExperiments />
             ) : page === 'compare' ? (
-              <Comparison strategies={assets} defaultModel={defaultModel} />
+              <Comparison strategies={assets} defaultModels={defaultModels} />
             ) : page === 'setup' ? (
               <div className="setup-layout">
                 <Setup
@@ -600,7 +619,7 @@ function Workbench({
                   busy={busy}
                   assets={assets}
                   catalog={catalog ?? {}}
-                  defaultModel={defaultModel}
+                  defaultModels={defaultModels}
                 />
               </div>
             ) : !run ? (
@@ -651,10 +670,10 @@ function Workbench({
                   </div>
                   {hasMarkdown && run.status !== 'settled' && replayThrough === null && (
                     <fieldset className="lab-connection">
-                      <legend>OpenAI connection</legend>
-                      <label htmlFor="run-openai-key">Your OpenAI API key</label>
+                      <legend>{providerName} connection</legend>
+                      <label htmlFor="run-provider-key">Your {providerName} API key</label>
                       <input
-                        id="run-openai-key"
+                        id="run-provider-key"
                         ref={keyInput}
                         type="password"
                         maxLength={1024}
@@ -668,8 +687,8 @@ function Workbench({
                       />
                       <p id="run-key-info">
                         {run.llm_model} · Up to {run.max_llm_calls}{' '}
-                        {run.max_llm_calls === 1 ? 'call' : 'calls'} for this run. OpenAI bills your
-                        key. Leaving this run clears the key.
+                        {run.max_llm_calls === 1 ? 'call' : 'calls'} for this run. {providerName}{' '}
+                        bills your account. Leaving this run clears the key.
                       </p>
                     </fieldset>
                   )}

@@ -9,7 +9,7 @@ from pydantic import Field, StrictBool
 from . import lab
 from .access import require_access, require_admin
 from .comparison import FocalMechanism, trial_result
-from .models import AgentId, ModelName, StrictModel
+from .models import AgentId, ModelName, ProviderName, StrictModel
 from .sequential import LowPriceChance
 from .sequential_api import campaign_view
 from .storage import Store, timestamp
@@ -39,6 +39,7 @@ class SealedGroup(StrictModel):
     mechanism: FocalMechanism
     count: Annotated[int, Field(strict=True, ge=1, le=10)]
     agent_ids: list[AgentId] = Field(min_length=1, max_length=2)
+    provider: ProviderName | None = None
     model: ModelName | None = None
 
 
@@ -76,15 +77,20 @@ def _sealed_plan(conn, owner: str, form: SealedGroup):
             raise ValueError("Choose a strategy from your library")
         arms.append({"id": asset_id, "label": f"{asset['name']} v{asset['version']}",
                      "markdown": asset["kind"] == "markdown"})
-    model = (form.model or lab.DEFAULT_MODEL) if any(arm["markdown"] for arm in arms) else None
+    has_markdown = any(arm["markdown"] for arm in arms)
+    if form.provider is not None and not has_markdown:
+        raise ValueError("Selecting a provider requires a Markdown bidder")
+    provider = (form.provider or "openai") if has_markdown else None
+    model = (form.model or lab.DEFAULT_MODELS[provider]) if provider else None
     settings = {"seed": form.seed, "mechanism": form.mechanism, "count": form.count,
-                "model": model, "arms": arms}
+                "provider": provider, "model": model, "arms": arms}
     slots = []
     for index in range(form.count):
         for arm in arms:
             request_id = str(uuid5(form.id, f"{index}/{arm['id'] or 'baseline'}"))
             slot = {"scenario_index": index, "agent_id": arm["id"]}
             design = {**slot, "seed": form.seed, "mechanism": form.mechanism,
+                      "provider": provider if arm["markdown"] else None,
                       "model": model if arm["markdown"] else None}
             slots.append((request_id, slot, design))
     return settings, slots
@@ -139,6 +145,8 @@ def _group(conn, owner: str, group_id: UUID):
 
 def _summary(row):
     settings = json.loads(row["settings"])
+    if row["kind"] == "sealed":
+        settings.setdefault("provider", "openai" if settings.get("model") else None)
     settings.pop("arms", None)
     return {**settings, "id": row["id"], "kind": row["kind"], "created_at": row["created_at"],
             "total": row["total"]}

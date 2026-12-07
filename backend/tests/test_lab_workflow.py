@@ -59,6 +59,8 @@ def test_uploaded_python_is_private_and_run_pins_original_version(lab_clients):
     assert [(a["name"], a["kind"]) for a in peer_library] == [(STARTER_NAME, "markdown")]
     assert anonymous.get("/api/lab/strategies").status_code == 401
     assert peer.post("/api/runs", json=config(v1["id"])).status_code == 422
+    invalid_config = config(v1["id"], llm_provider="openrouter")
+    assert owner.post("/api/runs", json=invalid_config).status_code == 422
     run = owner.post("/api/runs", json=config(v1["id"]))
     assert run.status_code == 201, run.text
     path = f"/api/runs/{run.json()['id']}"
@@ -95,9 +97,9 @@ def test_markdown_claim_releases_lock_and_prevents_duplicate_calls(lab_clients, 
     secret = "test-key-not-valid"
     options = {"api_key": secret, "expected_event_count": opened["event_count"]}
 
-    def fake_adapter(kind, source, observation, *, api_key, model, usage):
+    def fake_adapter(kind, source, observation, *, api_key, model, provider, usage):
         called.append(kind)
-        assert api_key == secret and model == run["llm_model"]
+        assert api_key == secret and model == run["llm_model"] and provider == "openai"
         entered.set()
         assert release.wait(5)
         usage.update(input_tokens=99, output_tokens=10)
@@ -161,7 +163,7 @@ def test_refusals_visible_before_settlement_and_history_is_bounded(lab_clients, 
             {"type": "refusal", "refusal": "Private model text."}]}],
             "usage": {"input_tokens": 90, "output_tokens": 0}}
 
-    monkeypatch.setattr("backend.auction_sim.external_agents._openai_response", provider)
+    monkeypatch.setattr("backend.auction_sim.external_agents._provider_response", provider)
     for _ in range(21):
         assert owner.post(path + "/advance", json={"api_key": "test-key"}).status_code == 422
     assert owner.get(path).json()["status"] == "collecting"
