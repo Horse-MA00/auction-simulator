@@ -1,13 +1,12 @@
 """Matched private-value trials. One request advances one focal strategy in one scenario."""
 
-import hashlib
-import json
 from random import Random
 from typing import Annotated, Literal
-from uuid import NAMESPACE_URL, UUID, uuid5
+from uuid import UUID
 
 from pydantic import Field, SecretStr
 
+from . import lab
 from .access import require_admin
 from .lab import DEFAULT_MODEL, TurnConflict
 from .models import AgentId, BidderConfig, ExecutionOptions, ModelName, RunConfig, StrictModel
@@ -74,11 +73,11 @@ def run_trial(receiver: Receiver, trial: TrialRequest, viewer: dict) -> dict:
         raise ValueError("Enter an OpenAI API key for the Markdown trial")
     config = trial_config(trial, markdown)
     # Scope transport retries to this account, then check that the settings match.
-    run_id = str(uuid5(NAMESPACE_URL, f"auctionlab/trial/{viewer['id']}/{trial.request_id}"))
+    run_id = lab.scoped_id("trial", viewer["id"], trial.request_id)
     design = trial.model_dump(exclude={"api_key", "request_id"})
     design["model"] = config.llm_model
-    digest = hashlib.sha256(json.dumps(design, sort_keys=True).encode()).hexdigest()
-    receiver.create(
+    digest = lab.design_digest(design)
+    state = receiver.create(
         config,
         viewer,
         run_id=run_id,
@@ -88,19 +87,14 @@ def run_trial(receiver: Receiver, trial: TrialRequest, viewer: dict) -> dict:
             "request_digest": digest,
         },
     )
-    row = {
-        "seed": trial.seed,
-        "scenario_index": trial.scenario_index,
-        "mechanism": trial.mechanism,
-        "agent_id": trial.agent_id,
-        "version": asset["version"] if asset else None,
-        "model": config.llm_model,
-        "run_id": run_id,
-        "utility": None,
-        "revenue": None,
-        "efficiency": None,
-        "won": None,
-    }
+    if state["results"]:
+        return trial_result(state)
+    with receiver.store.reader() as conn:
+        previous = conn.execute(
+            "SELECT error FROM comparison_members WHERE run_id=?", (run_id,),
+        ).fetchone()
+    if previous and previous["error"]:
+        return trial_result(state, previous["error"])
     try:
         state = receiver.execute(run_id, viewer, ExecutionOptions(api_key=trial.api_key))
     except TurnConflict:
@@ -108,7 +102,35 @@ def run_trial(receiver: Receiver, trial: TrialRequest, viewer: dict) -> dict:
     except ValueError as error:
         # The receiver and adapters emit controlled messages for invalid decisions and
         # provider failures. Keep failed rows out of paired means and retain the run ID.
-        return {**row, "completed": False, "error": str(error)}
+        with receiver.store.transaction() as conn:
+            state = receiver.store.state(conn, run_id)
+            if state["results"]:
+                return trial_result(state)
+            conn.execute(
+                "UPDATE comparison_members SET error=COALESCE(error,?) WHERE run_id=?",
+                (str(error), run_id),
+            )
+            receipt = conn.execute(
+                "SELECT error FROM comparison_members WHERE run_id=?", (run_id,),
+            ).fetchone()
+        return trial_result(state, receipt["error"] if receipt else str(error))
+    return trial_result(state)
+
+
+def trial_result(state: dict, error: str | None = None) -> dict:
+    seat = next(bidder for bidder in state["bidders"] if bidder["id"] == "aster")
+    row = {
+        "seed": state["trial"]["seed"],
+        "scenario_index": state["trial"]["scenario_index"],
+        "mechanism": state["mechanism"],
+        "agent_id": seat.get("agent_id"),
+        "version": seat.get("agent_version"),
+        "model": state.get("llm_model"),
+        "run_id": state["id"],
+    }
+    if error:
+        return {**row, "completed": False, "error": error, "utility": None,
+                "revenue": None, "efficiency": None, "won": None}
     results = state["results"]
     focal = next(outcome for outcome in results["outcomes"] if outcome["bidder_id"] == "aster")
     realized_value = sum(outcome["valuation"] for outcome in results["outcomes"] if outcome["won"])
@@ -119,5 +141,5 @@ def run_trial(receiver: Receiver, trial: TrialRequest, viewer: dict) -> dict:
         "won": focal["won"],
         "utility": focal["utility"],
         "revenue": results["revenue"],
-        "efficiency": realized_value / max(bidder.valuation for bidder in config.bidders),
+        "efficiency": realized_value / max(bidder["valuation"] for bidder in state["bidders"]),
     }

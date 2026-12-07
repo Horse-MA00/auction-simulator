@@ -71,6 +71,10 @@ The receiver checks the sender, round and action before changing state. The engi
 
 ## Storage and deployment
 
+The account database holds the saved comparison lists for **Compare strategies** and **Sequential auctions** together with their individual runs. Sign in with the same account on another device to reopen a comparison. Downloadable CSV and JSON files remain available for offline analysis.
+
+For a single Render Docker instance using SQLite, mount a persistent disk at `/app/data`. Before attaching a disk to an existing service, take a consistent SQLite backup off the instance and verify it. Attaching the disk triggers a deployment. Restore the backup onto the new volume to preserve the original account IDs and their runs.
+
 | Setting | Purpose |
 | --- | --- |
 | `AUCTION_DB_PATH` | SQLite database file, default `data/auction.sqlite3`. |

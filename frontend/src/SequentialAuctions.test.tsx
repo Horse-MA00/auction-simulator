@@ -10,6 +10,7 @@ import {
   readPlan,
   type Campaign,
   type Chance,
+  type Arm,
   type Policy,
 } from './sequential-results';
 
@@ -55,6 +56,49 @@ function snapshot(policy: Policy, chance: Chance, checkpoint: boolean, round: nu
 const json = (value: unknown) =>
   new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } });
 
+const groupList = '/api/lab/comparisons?kind=sequential';
+const groupBase = '/api/lab/comparisons';
+
+function groupRoutes(states: Map<string, Campaign>) {
+  interface FixtureGroup {
+    id: string;
+    kind: 'sequential';
+    seed: number;
+    checkpoint: boolean;
+    arms: Arm[];
+  }
+  let group: FixtureGroup | undefined;
+  return (url: string, init: RequestInit) => {
+    if (url === groupList)
+      return json({
+        groups: group
+          ? [
+              {
+                ...group,
+                total: group.arms.length,
+                created_at: '2026-12-01T00:00:00Z',
+              },
+            ]
+          : [],
+      });
+    if (url === groupBase && init.method === 'POST') {
+      const input: FixtureGroup = JSON.parse(String(init.body));
+      expect(Object.keys(input).sort()).toEqual(['arms', 'checkpoint', 'id', 'kind', 'seed']);
+      input.arms.forEach((arm) =>
+        expect(Object.keys(arm).sort()).toEqual(['chance', 'policy', 'request_id']),
+      );
+      if (group) expect(group).toEqual(input);
+      group = input;
+    } else if (url !== groupBase + '/' + group?.id) return;
+    if (!group) throw new Error('Missing group');
+    const arms = group.arms.map((arm) => {
+      const campaign = states.get(arm.policy + '-' + arm.chance);
+      return campaign ? { ...arm, id: campaign.id } : arm;
+    });
+    return json({ ...group, arms, runs: Array.from(states.values()) });
+  };
+}
+
 it('opens sequential auctions directly from the Experiment Lab without starting any runs', async () => {
   const fetchMock = vi.fn(async (url: string) => {
     if (url === '/api/auth/me')
@@ -63,6 +107,7 @@ it('opens sequential auctions directly from the Experiment Lab without starting 
         csrf_token: 'test-token',
       });
     if (url === '/api/runs') return json({ runs: [] });
+    if (url === groupList) return json({ groups: [] });
     throw new Error('Unexpected request ' + url);
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -74,13 +119,18 @@ it('opens sequential auctions directly from the Experiment Lab without starting 
   ).toBeInTheDocument();
   expect(screen.getByRole('radio', { name: 'Matched round-nine checkpoint' })).toBeChecked();
   expect(screen.getByRole('checkbox', { name: 'Include DeepSeek' })).not.toBeChecked();
-  expect(fetchMock.mock.calls.every(([url]) => !url.startsWith('/api/lab/'))).toBe(true);
+  expect(fetchMock.mock.calls.every(([url]) => !url.startsWith('/api/lab/sequential/runs'))).toBe(
+    true,
+  );
 });
 
 it('pairs both conditions, reconciles a lost model response and reopens without rerunning a decision', async () => {
   const states = new Map<string, Campaign>();
+  const groups = groupRoutes(states);
   let lost = false;
   const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+    const grouped = groups(url, init);
+    if (grouped) return grouped;
     const body = init.body ? JSON.parse(String(init.body)) : null;
     if (url === '/api/lab/sequential/runs') {
       expect(body).toEqual({
@@ -140,11 +190,11 @@ it('pairs both conditions, reconciles a lost model response and reopens without 
   fetchMock.mockClear();
   render(<SequentialAuctions userId="admin" />);
   expect(await screen.findByRole('button', { name: 'Download comparison JSON' })).toBeEnabled();
-  expect(fetchMock).toHaveBeenCalledTimes(8);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
   expect(fetchMock.mock.calls.every(([, init]) => init.method === undefined)).toBe(true);
 });
 
-it('shows a complete read-only JSON comparison with no backend requests', async () => {
+it('shows a complete read-only JSON comparison without uploading it or running campaigns', async () => {
   const runs = planComparison(2, false, true).arms.map((arm) =>
     snapshot(arm.policy, arm.chance, false, 11),
   );
@@ -152,7 +202,7 @@ it('shows a complete read-only JSON comparison with no backend requests', async 
   expect(() =>
     importComparison(JSON.stringify({ format: 'auction-lab-sequential-v1', runs: runs.slice(1) })),
   ).toThrow();
-  const fetchMock = vi.fn();
+  const fetchMock = vi.fn(async () => json({ groups: [] }));
   vi.stubGlobal('fetch', fetchMock);
   const user = userEvent.setup();
   render(<SequentialAuctions userId="admin" />);
@@ -166,16 +216,56 @@ it('shows a complete read-only JSON comparison with no backend requests', async 
   const ledger = within(screen.getByRole('table', { name: 'DeepSeek at 80% · credits' }));
   expect(ledger.getAllByRole('row')).toHaveLength(11);
   expect(ledger.getByRole('rowheader', { name: '9' })).toBeInTheDocument();
-  expect(fetchMock).not.toHaveBeenCalled();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(fetchMock).toHaveBeenCalledWith(groupList, expect.anything());
   await user.click(screen.getByRole('button', { name: 'Close saved comparison' }));
   expect(screen.getByRole('button', { name: 'Run comparison' })).toBeEnabled();
+});
+
+it('adopts a legacy tab plan and reopens its partial ledger from a fresh browser session', async () => {
+  const oldPlan = planComparison(2, true, false, [60]);
+  const state = snapshot('fixed_80', 60, true, 10);
+  oldPlan.arms[0].id = state.id;
+  const states = new Map([[state.id, state]]);
+  const grouped = groupRoutes(states);
+  const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+    const response = grouped(url, init);
+    if (!response) throw new Error('Unexpected request ' + url);
+    return response;
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  sessionStorage.setItem('sequential-v1:owner', JSON.stringify(oldPlan));
+  const first = render(<SequentialAuctions userId="owner" />);
+  expect(await screen.findByText('Opened comparison from your account.')).toBeInTheDocument();
+  expect(fetchMock.mock.calls.filter(([url]) => url === groupBase)).toHaveLength(1);
+  first.unmount();
+  sessionStorage.clear();
+  fetchMock.mockClear();
+
+  const user = userEvent.setup();
+  render(<SequentialAuctions userId="owner" />);
+  await user.click(await screen.findByRole('button', { name: 'Open comparison' }));
+  expect(await screen.findByText('Opened comparison from your account.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Resume comparison' })).toBeEnabled();
+  expect(screen.getByLabelText('Draw seed')).toHaveValue(2);
+  expect(screen.getByRole('checkbox', { name: '60%' })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: '80%' })).not.toBeChecked();
+  expect(screen.getByRole('table', { name: 'Fixed 80% at 60% · credits' })).toBeInTheDocument();
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+    groupList,
+    groupBase + '/' + oldPlan.arms[0].request_id,
+  ]);
+  expect(fetchMock.mock.calls.every(([, init]) => init.method === undefined)).toBe(true);
 });
 
 it('resumes a five-probability, ten-round comparison after creation loses its response', async () => {
   let fail = true;
   const states = new Map<string, Campaign>();
+  const groups = groupRoutes(states);
   const creates: string[] = [];
   const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+    const grouped = groups(url, init);
+    if (grouped) return grouped;
     const body = JSON.parse(String(init.body));
     if (url === '/api/lab/sequential/runs') {
       expect(body.checkpoint).toBe(false);
@@ -210,7 +300,7 @@ it('resumes a five-probability, ten-round comparison after creation loses its re
   expect(await screen.findByRole('alert')).toHaveTextContent('Disconnected');
   await user.click(screen.getByRole('button', { name: 'Resume comparison' }));
   expect(await screen.findByText('Comparison complete.')).toBeInTheDocument();
-  expect(creates[0]).toBe(creates[1]);
+  expect(creates).toHaveLength(15);
   expect(new Set(creates).size).toBe(15);
   expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/advance'))).toHaveLength(150);
   for (const chance of chances) {
@@ -249,7 +339,7 @@ it('keeps legacy plans and validates every selected probability on import', () =
 });
 
 it('requires at least one probability and accepts a single intermediate probability', async () => {
-  const fetchMock = vi.fn();
+  const fetchMock = vi.fn(async () => json({ groups: [] }));
   vi.stubGlobal('fetch', fetchMock);
   const user = userEvent.setup();
   render(<SequentialAuctions userId="admin" />);
@@ -258,7 +348,8 @@ it('requires at least one probability and accepts a single intermediate probabil
   await user.click(screen.getByRole('checkbox', { name: '40%' }));
   await user.click(screen.getByRole('button', { name: 'Run comparison' }));
   expect(first).toBeInvalid();
-  expect(fetchMock).not.toHaveBeenCalled();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(fetchMock).toHaveBeenCalledWith(groupList, expect.anything());
   await user.click(screen.getByRole('checkbox', { name: '60%' }));
   expect(first).toBeValid();
   await user.click(screen.getByRole('checkbox', { name: 'Include DeepSeek' }));

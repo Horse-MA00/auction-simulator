@@ -42,6 +42,12 @@ class Receiver:
         with self.store.transaction() as conn:
             lab.bind_strategies(conn, saved_config, viewer)
             if trial:
+                if viewer is not None:
+                    lab.lock_account(conn, viewer["id"])
+                    # Baseline trials also belong to the researcher, including
+                    # when accessed directly by run ID.
+                    saved_config["agent_owner"] = viewer["id"]
+                lab.check_planned_run(conn, run_id, trial["request_digest"])
                 saved_config["trial"] = trial
             inserted = conn.execute(
                 "INSERT INTO runs(id, created_at, state) VALUES (?, ?, ?) "

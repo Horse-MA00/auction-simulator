@@ -1,8 +1,9 @@
 """Private, immutable bidder strategies and recorded external decision attempts."""
 
 import hashlib
+import json
 import time
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from .access import require_access
 from .errors import InvalidAction
@@ -18,6 +19,29 @@ LEASE_SECONDS = 120
 
 class TurnConflict(ValueError):
     pass
+
+
+def scoped_id(kind: str, owner: str, request_id) -> str:
+    return str(uuid5(NAMESPACE_URL, f"auctionlab/{kind}/{owner}/{request_id}"))
+
+
+def design_digest(fields: dict) -> str:
+    return hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
+
+
+def lock_account(conn, owner: str):
+    # SQLite already serializes writes. On PostgreSQL serialize registration and
+    # run creation so a pre-existing incompatible run cannot race a new slot.
+    if conn.dialect == "postgresql":
+        conn.execute("SELECT id FROM users WHERE id=? FOR UPDATE", (owner,)).fetchone()
+
+
+def check_planned_run(conn, run_id: str, digest: str):
+    slot = conn.execute(
+        "SELECT design_digest FROM comparison_members WHERE run_id=?", (run_id,),
+    ).fetchone()
+    if slot and slot["design_digest"] != digest:
+        raise TurnConflict("This request ID is reserved for a different comparison trial")
 
 
 def strategies(store, owner: str) -> list[dict]:
@@ -37,8 +61,7 @@ def upload(store, owner: str, form: StrategyUpload) -> dict:
     validate_source(form.kind, form.source)
     digest = hashlib.sha256(form.source.encode()).hexdigest()
     with store.transaction() as conn:
-        lock = " FOR UPDATE" if conn.dialect == "postgresql" else ""
-        conn.execute("SELECT id FROM users WHERE id=?" + lock, (owner,)).fetchone()
+        lock_account(conn, owner)
         previous = conn.execute(
             f"SELECT {PUBLIC_COLUMNS} FROM lab_strategies WHERE owner_id=? AND name=? "
             "AND kind=? ORDER BY version DESC LIMIT 1",

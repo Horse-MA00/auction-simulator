@@ -80,6 +80,30 @@ Table(
     Column("claimed_at", BigInteger),
 )
 Table(
+    "comparison_groups",
+    metadata,
+    Column("group_key", Text, primary_key=True),
+    Column("id", Text, nullable=False),
+    Column("owner_id", Text, ForeignKey("users.id"), index=True, nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("created_at", Text, nullable=False),
+    Column("settings", Text, nullable=False),
+    Column("request_digest", Text, nullable=False),
+    Column("total", Integer, nullable=False),
+    UniqueConstraint("owner_id", "id"),
+)
+Table(
+    "comparison_members",
+    metadata,
+    Column("group_key", Text, ForeignKey("comparison_groups.group_key"), primary_key=True),
+    Column("position", Integer, primary_key=True),
+    Column("request_id", Text, nullable=False),
+    Column("run_id", Text, unique=True, nullable=False),
+    Column("settings", Text, nullable=False),
+    Column("design_digest", Text, nullable=False),
+    Column("error", Text),
+)
+Table(
     "agent_attempts",
     metadata,
     Column("id", Text, primary_key=True),

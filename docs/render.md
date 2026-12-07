@@ -4,6 +4,10 @@
 
 這份 Blueprint 使用付費入門 compute：Web Service `0.5c-512mb` 約 US$7/月，PostgreSQL `0.1c-256mb` 約 US$6/月。總計約 US$13/月起，額外流量、儲存及稅費以 Render 的實際報價為準。單純把設定檔放在 GitHub 不會建立服務或產生費用；在 Render 確認建立前請查看頁面上的費用。
 
+## 既有單一服務使用 SQLite
+
+如果服務已使用 Docker 預設的 `/app/data/auction.sqlite3`，可以在 **Disk** 把持久磁碟掛載到 `/app/data`。先用 SQLite 的 backup API 備份到服務以外的位置，以 `PRAGMA integrity_check` 和 `PRAGMA foreign_key_check` 驗證，再確認搬遷期間沒有新寫入。加入磁碟會觸發部署，之後需將已驗證的備份還原到磁碟。用原帳號建立一組比較，再次部署後重新登入，在 **Account comparison history** 核對每場結果。下列 Blueprint 步驟適用於另建 PostgreSQL 服務。
+
 ## 1. 從 GitHub 建立 Blueprint
 
 1. 登入 [Render Dashboard](https://dashboard.render.com/)。

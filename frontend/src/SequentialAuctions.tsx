@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, request } from './api';
+import AccountComparisonHistory from './AccountComparisonHistory';
 import {
   chances,
   defaultChances,
@@ -9,7 +10,7 @@ import {
   policyNames,
   readPlan,
 } from './sequential-results';
-import type { Campaign, Chance, Plan } from './sequential-results';
+import type { Arm, Campaign, Chance, Plan } from './sequential-results';
 import SequentialResults from './SequentialResults';
 import './comparison.css';
 import './sequential.css';
@@ -19,6 +20,32 @@ const runPath = (id: string) => base + '/' + encodeURIComponent(id);
 const errorText = (cause: unknown) =>
   cause instanceof Error ? cause.message : 'The request failed.';
 const post = (data: object) => ({ method: 'POST', body: JSON.stringify(data) });
+const groups = '/lab/comparisons';
+
+interface SavedGroup {
+  id: string;
+  kind: 'sequential';
+  seed: number;
+  checkpoint: boolean;
+  arms: Arm[];
+  runs: Campaign[];
+}
+
+function loadPlan(plan: Plan) {
+  if (plan.groupId) return request<SavedGroup>(groups + '/' + encodeURIComponent(plan.groupId));
+  // The first arm already has a stable UUID in older tab-only plans. Reuse it so
+  // that retries and duplicate tabs can adopt the same group without rerunning it.
+  return request<SavedGroup>(
+    groups,
+    post({
+      id: plan.arms[0].request_id,
+      kind: 'sequential',
+      seed: plan.seed,
+      checkpoint: plan.checkpoint,
+      arms: plan.arms.map(({ policy, chance, request_id }) => ({ policy, chance, request_id })),
+    }),
+  );
+}
 
 export default function SequentialAuctions({ userId }: { userId: string }) {
   const storageKey = 'sequential-v1:' + userId;
@@ -38,21 +65,57 @@ export default function SequentialAuctions({ userId }: { userId: string }) {
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(Boolean(saved));
   const [stopping, setStopping] = useState(false);
+  const [historyVersion, setHistoryVersion] = useState(0);
   const running = useRef(false);
   const stop = useRef(false);
   const mounted = useRef(true);
   const keyInput = useRef<HTMLInputElement>(null);
 
+  const remember = useCallback(
+    (next: Plan | null) => {
+      setPlan(next);
+      try {
+        if (next) sessionStorage.setItem(storageKey, JSON.stringify(next));
+        else sessionStorage.removeItem(storageKey);
+      } catch {
+        /* The account history is available even when tab storage is disabled. */
+      }
+    },
+    [storageKey],
+  );
+
+  const displayGroup = useCallback(
+    (group: SavedGroup) => {
+      const selected = chances.filter((chance) => group.arms.some((arm) => arm.chance === chance));
+      const next: Plan = {
+        groupId: group.id,
+        checkpoint: group.checkpoint,
+        seed: group.seed,
+        chances: selected,
+        arms: group.arms,
+      };
+      remember(next);
+      setSeed(String(group.seed));
+      setCheckpoint(group.checkpoint);
+      setIncludeModel(group.arms.some((arm) => arm.policy === 'deepseek'));
+      setSelectedChances(selected);
+      setRuns(group.runs);
+      setImported([]);
+      return next;
+    },
+    [remember],
+  );
+
   useEffect(() => {
     let active = true;
     mounted.current = true;
     if (saved) {
-      const ids = saved.arms.flatMap((arm) => (arm.id ? [arm.id] : []));
-      Promise.all(ids.map((id) => request<Campaign>(runPath(id))))
-        .then((states) => {
+      loadPlan(saved)
+        .then((group) => {
           if (!active) return;
-          setRuns(states);
-          setStatus('Restored this tab’s comparison.');
+          displayGroup(group);
+          setStatus('Opened comparison from your account.');
+          if (!saved.groupId) setHistoryVersion((version) => version + 1);
         })
         .catch((cause) => {
           if (active) setError('Could not restore saved runs. ' + errorText(cause));
@@ -66,15 +129,19 @@ export default function SequentialAuctions({ userId }: { userId: string }) {
       mounted.current = false;
       stop.current = true;
     };
-  }, [saved]);
+  }, [saved, displayGroup]);
 
-  function remember(next: Plan | null) {
-    setPlan(next);
+  async function openGroup(id: string) {
+    setBusy(true);
     try {
-      if (next) sessionStorage.setItem(storageKey, JSON.stringify(next));
-      else sessionStorage.removeItem(storageKey);
-    } catch {
-      /* Running in memory is sufficient while this tab stays open. */
+      const group = await request<SavedGroup>(groups + '/' + encodeURIComponent(id));
+      if (!mounted.current) return;
+      if (keyInput.current) keyInput.current.value = '';
+      displayGroup(group);
+      setError('');
+      setStatus('Opened comparison from your account.');
+    } finally {
+      if (mounted.current) setBusy(false);
     }
   }
 
@@ -108,24 +175,27 @@ export default function SequentialAuctions({ userId }: { userId: string }) {
     setBusy(true);
     setError('');
     try {
+      const group = await loadPlan(work);
+      if (!mounted.current) return;
+      work = displayGroup(group);
       for (const arm of work.arms) {
         if (stop.current) break;
-        const cached = runs.find((run) => run.id === arm.id);
+        const cached = group.runs.find((run) => run.id === arm.id);
         if (cached?.round === 11) continue;
         const label = policyNames[arm.policy] + ' · ' + arm.chance + '%';
         setStatus('Opening ' + label + '…');
-        let run = arm.id
-          ? await request<Campaign>(runPath(arm.id))
-          : await request<Campaign>(
-              base,
-              post({
-                request_id: arm.request_id,
-                policy: arm.policy,
-                chance: arm.chance,
-                seed: work.seed,
-                checkpoint: work.checkpoint,
-              }),
-            );
+        let run =
+          cached ??
+          (await request<Campaign>(
+            base,
+            post({
+              request_id: arm.request_id,
+              policy: arm.policy,
+              chance: arm.chance,
+              seed: work.seed,
+              checkpoint: work.checkpoint,
+            }),
+          ));
         if (!mounted.current) return;
         if (!arm.id) {
           work = {
@@ -177,6 +247,7 @@ export default function SequentialAuctions({ userId }: { userId: string }) {
       if (mounted.current) {
         setBusy(false);
         setStopping(false);
+        setHistoryVersion((version) => version + 1);
       }
     }
   }
@@ -216,6 +287,12 @@ export default function SequentialAuctions({ userId }: { userId: string }) {
           120. The rival bids 70 with the selected probability and 110 otherwise. All runs in a
           comparison share the same draw seed.
         </p>
+        <AccountComparisonHistory
+          kind="sequential"
+          refreshToken={historyVersion}
+          disabled={busy}
+          onOpen={openGroup}
+        />
         {!imported.length && (
           <form aria-label="Sequential comparison" method="post" onSubmit={execute}>
             <fieldset disabled={busy || Boolean(plan)}>

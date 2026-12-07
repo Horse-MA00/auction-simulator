@@ -6,6 +6,7 @@ import secrets
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from uuid import UUID
 
 from fastapi import (
     Depends,
@@ -22,7 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import lab, published, sequential_api
+from . import comparison_groups, lab, published, sequential_api
 from .auth import (
     AuthError,
     AuthService,
@@ -211,6 +212,18 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def download_published_results(dataset_id: str, file_id: str):
         path = published.file_path(dataset_id, file_id)
         return FileResponse(path, media_type="text/csv", filename=path.name)
+
+    @app.post("/api/lab/comparisons", status_code=201)
+    def create_comparison(form: comparison_groups.GroupRequest, viewer: dict = Depends(mutation)):
+        return comparison_groups.create(store, viewer, form)
+
+    @app.get("/api/lab/comparisons")
+    def list_comparisons(kind: comparison_groups.Kind, viewer: dict = Depends(user)):
+        return comparison_groups.list_groups(store, viewer, kind)
+
+    @app.get("/api/lab/comparisons/{group_id}")
+    def get_comparison(group_id: UUID, viewer: dict = Depends(user)):
+        return comparison_groups.get(store, viewer, group_id)
 
     @app.post("/api/lab/comparison/trials")
     def comparison_trial(form: TrialRequest, viewer: dict = Depends(mutation)):

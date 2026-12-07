@@ -43,6 +43,7 @@ export interface Arm {
 }
 
 export interface Plan {
+  groupId?: string;
   seed: number;
   checkpoint: boolean;
   chances: Chance[];
@@ -100,6 +101,7 @@ export function readPlan(key: string): Plan | null {
     const value = JSON.parse(sessionStorage.getItem(key) ?? 'null');
     if (
       record(value) &&
+      (value.groupId === undefined || typeof value.groupId === 'string') &&
       Number.isSafeInteger(value.seed) &&
       typeof value.checkpoint === 'boolean' &&
       Array.isArray(value.arms) &&

@@ -5,11 +5,11 @@ import json
 import time
 from pathlib import Path
 from typing import Annotated, Literal
-from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
+from uuid import UUID, uuid4
 
 from pydantic import Field, SecretStr, StrictBool
 
-from . import sequential
+from . import lab, sequential
 from .access import require_admin
 from .lab import LEASE_SECONDS, TurnConflict
 from .models import StrictModel
@@ -142,7 +142,7 @@ def _run_row(conn, run_id: str, owner: str):
     return row
 
 
-def _view(run_id: str, state: dict) -> dict:
+def campaign_view(run_id: str, state: dict) -> dict:
     return {
         **sequential.observe(state), "id": run_id, "policy": state["policy"],
         "checkpoint": state["checkpoint"], "seed": state["seed"],
@@ -156,12 +156,14 @@ def _view(run_id: str, state: dict) -> dict:
 def create_run(store: Store, viewer: dict, form: StartRequest) -> dict:
     require_admin(viewer)
     owner = viewer["id"]
-    run_id = str(uuid5(NAMESPACE_URL, f"auctionlab/sequential/{owner}/{form.request_id}"))
+    run_id = lab.scoped_id("sequential", owner, form.request_id)
     design = form.model_dump(exclude={"request_id"})
     state = sequential.start(**design)
     if form.policy == "deepseek":
         state.update(model=DEEPSEEK_MODEL, prompt_version=PROMPT_VERSION)
     with store.transaction() as conn:
+        lab.lock_account(conn, owner)
+        lab.check_planned_run(conn, run_id, lab.design_digest(design))
         inserted = conn.execute(
             "INSERT INTO sequential_runs(id, owner_id, state) VALUES(?,?,?) "
             "ON CONFLICT(id) DO NOTHING", (run_id, owner, json.dumps(state)),
@@ -170,14 +172,14 @@ def create_run(store: Store, viewer: dict, form: StartRequest) -> dict:
             state = json.loads(_run_row(conn, run_id, owner)["state"])
             if any(state[key] != value for key, value in design.items()):
                 raise TurnConflict("This request ID is already bound to a different experiment")
-    return _view(run_id, state)
+    return campaign_view(run_id, state)
 
 
 def get_run(store: Store, viewer: dict, run_id: str) -> dict:
     require_admin(viewer)
     with store.reader() as conn:
         state = json.loads(_run_row(conn, run_id, viewer["id"])["state"])
-    return _view(run_id, state)
+    return campaign_view(run_id, state)
 
 
 def _save(conn, run_id: str, state: dict):
@@ -199,7 +201,7 @@ def advance_run(store: Store, viewer: dict, run_id: str, form: AdvanceRequest) -
         if state["policy"] != "deepseek":
             state = sequential.advance(state, sequential.programmed_bid(state))
             _save(conn, run_id, state)
-            return _view(run_id, state)
+            return campaign_view(run_id, state)
         key = form.api_key.get_secret_value() if form.api_key else ""
         _validate_key(key)
         now = int(time.time())
@@ -228,4 +230,4 @@ def advance_run(store: Store, viewer: dict, run_id: str, form: AdvanceRequest) -
                 "WHERE id=? AND claim_id=?", (run_id, claim),
             )
         raise
-    return _view(run_id, state)
+    return campaign_view(run_id, state)
