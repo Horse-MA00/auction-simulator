@@ -7,6 +7,7 @@ from threading import Event
 import pytest
 from fastapi.testclient import TestClient
 
+from backend.auction_sim.lab import STARTER_NAME, STARTER_SOURCE
 from backend.auction_sim.main import create_app
 
 PROGRAM = """class Strategy:
@@ -52,7 +53,8 @@ def test_uploaded_python_is_private_and_run_pins_original_version(lab_clients):
     assert upload(owner, "python", PROGRAM) == v1
     assert upload(owner, "python", PROGRAM.replace(" - 10", " - 20"))["version"] == 2
     assert "source" not in owner.get("/api/lab/strategies").text
-    assert peer.get("/api/lab/strategies").json() == {"strategies": []}
+    peer_library = peer.get("/api/lab/strategies").json()["strategies"]
+    assert [(a["name"], a["kind"]) for a in peer_library] == [(STARTER_NAME, "markdown")]
     assert anonymous.get("/api/lab/strategies").status_code == 401
     assert peer.post("/api/runs", json=config(v1["id"])).status_code == 422
     run = owner.post("/api/runs", json=config(v1["id"]))
@@ -191,3 +193,29 @@ def test_failed_provider_call_counts_toward_pinned_budget(lab_clients, monkeypat
         assert response.status_code == 422 and expected in response.text
     assert len(calls) == 1
     assert owner.get(path).json()["next_actor"] == "a"
+
+
+def test_library_starts_with_one_agent_markdown_and_shows_sources_to_the_owner(lab_clients):
+    owner, peer, anonymous = (lab_clients[n] for n in ("owner", "peer", "anonymous"))
+    first = owner.get("/api/lab/strategies").json()["strategies"]
+    assert owner.get("/api/lab/strategies").json()["strategies"] == first
+    (starter,) = first
+    assert (starter["name"], starter["kind"], starter["version"]) == (STARTER_NAME, "markdown", 1)
+
+    source = owner.get(f"/api/lab/strategies/{starter['id']}/source")
+    assert source.status_code == 200
+    assert source.json() == {**starter, "source": STARTER_SOURCE}
+    assert peer.get(f"/api/lab/strategies/{starter['id']}/source").status_code == 404
+    assert anonymous.get(f"/api/lab/strategies/{starter['id']}/source").status_code == 401
+
+    v1 = upload(owner, "python", PROGRAM)
+    assert owner.get(f"/api/lab/strategies/{v1['id']}/source").json()["source"] == PROGRAM
+    assert peer.get(f"/api/lab/strategies/{v1['id']}/source").status_code == 404
+
+    # Uploading under the built-in name adds a version instead of a second starter.
+    response = owner.post("/api/lab/strategies", json={
+        "name": STARTER_NAME, "kind": "markdown", "source": "# Revised bidder\n"})
+    assert response.json()["version"] == 2
+    library = owner.get("/api/lab/strategies").json()["strategies"]
+    names = [(a["name"], a["version"]) for a in library]
+    assert names.count((STARTER_NAME, 1)) == 1 and (STARTER_NAME, 2) in names

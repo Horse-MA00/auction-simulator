@@ -3,6 +3,7 @@
 import hashlib
 import json
 import time
+from pathlib import Path
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from .access import require_access
@@ -15,6 +16,9 @@ PUBLIC_COLUMNS = "id, name, kind, version, sha256, created_at"
 DEFAULT_MODEL = "gpt-5.4-mini-2026-03-17"
 # Both runtimes have a shorter deadline. After worker loss the same turn can be retried.
 LEASE_SECONDS = 120
+# Every library starts with this Agent Markdown so an LLM bidder is available without an upload.
+STARTER_NAME = "Sealed-bid LLM bidder"
+STARTER_SOURCE = Path(__file__).with_name("starter-agent.md").read_text(encoding="utf-8")
 
 
 class TurnConflict(ValueError):
@@ -44,7 +48,32 @@ def check_planned_run(conn, run_id: str, digest: str):
         raise TurnConflict("This request ID is reserved for a different comparison trial")
 
 
+def ensure_starter(store, owner: str):
+    """Add the built-in Agent Markdown once. Later uploads with its name become new versions."""
+    with store.reader() as conn:
+        if conn.execute(
+            "SELECT id FROM lab_strategies WHERE owner_id=? AND name=? AND kind='markdown'",
+            (owner, STARTER_NAME),
+        ).fetchone():
+            return
+    with store.transaction() as conn:
+        lock_account(conn, owner)
+        if conn.execute(
+            "SELECT id FROM lab_strategies WHERE owner_id=? AND name=? AND kind='markdown'",
+            (owner, STARTER_NAME),
+        ).fetchone():
+            return
+        conn.execute(
+            "INSERT INTO lab_strategies(id,name,kind,version,sha256,created_at,owner_id,source) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (uuid4().hex, STARTER_NAME, "markdown", 1,
+             hashlib.sha256(STARTER_SOURCE.encode()).hexdigest(), timestamp(), owner,
+             STARTER_SOURCE),
+        )
+
+
 def strategies(store, owner: str) -> list[dict]:
+    ensure_starter(store, owner)
     with store.reader() as conn:
         rows = conn.execute(
             f"SELECT {PUBLIC_COLUMNS} FROM lab_strategies WHERE owner_id=? "
@@ -52,6 +81,18 @@ def strategies(store, owner: str) -> list[dict]:
             (owner,),
         )
         return [dict(row) for row in rows]
+
+
+def strategy_source(store, owner: str, asset_id: str) -> dict:
+    """Return one stored version with its exact text. Other accounts see a missing strategy."""
+    with store.reader() as conn:
+        row = conn.execute(
+            f"SELECT {PUBLIC_COLUMNS}, source FROM lab_strategies WHERE owner_id=? AND id=?",
+            (owner, asset_id),
+        ).fetchone()
+    if row is None:
+        raise LookupError("Strategy not found")
+    return dict(row)
 
 
 def upload(store, owner: str, form: StrategyUpload) -> dict:

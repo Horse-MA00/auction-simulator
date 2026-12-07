@@ -34,6 +34,9 @@ export interface LabStrategy {
   sha256: string;
   created_at: string;
 }
+export interface LabStrategySource extends LabStrategy {
+  source: string;
+}
 export type StrategyCatalog = Partial<Record<MechanismName, BidderStrategy[]>>;
 export interface User {
   id: string;

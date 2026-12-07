@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { request } from './api';
-import type { LabStrategy } from './api';
+import type { LabStrategy, LabStrategySource } from './api';
 import './strategy-library.css';
 
 const examplePython = `class Strategy:
@@ -32,6 +32,27 @@ export function StrategyLibrary({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const errorRef = useRef<HTMLParagraphElement>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [sources, setSources] = useState<Record<string, string>>({});
+  const [sourceError, setSourceError] = useState('');
+
+  async function toggleSource(asset: LabStrategy) {
+    setSourceError('');
+    if (openId === asset.id) {
+      setOpenId(null);
+      return;
+    }
+    setOpenId(asset.id);
+    if (asset.id in sources) return;
+    try {
+      const stored = await request<LabStrategySource>(
+        `/lab/strategies/${encodeURIComponent(asset.id)}/source`,
+      );
+      setSources((previous) => ({ ...previous, [asset.id]: stored.source }));
+    } catch (cause) {
+      setSourceError(cause instanceof Error ? cause.message : 'The source could not be loaded.');
+    }
+  }
 
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -143,14 +164,43 @@ export function StrategyLibrary({
         <h2 id="versions-heading">Available versions</h2>
         {assets.length ? (
           <ul>
-            {assets.map((asset) => (
-              <li key={asset.id}>
-                <strong>{asset.name}</strong>
-                <span>
-                  {asset.kind === 'python' ? 'Python' : 'Agent Markdown'} · v{asset.version}
-                </span>
-              </li>
-            ))}
+            {assets.map((asset) => {
+              const open = openId === asset.id;
+              const label = `${asset.name} ${asset.kind === 'python' ? 'Python' : 'Agent Markdown'} v${asset.version}`;
+              return (
+                <li key={asset.id}>
+                  <strong>{asset.name}</strong>
+                  <span>
+                    {asset.kind === 'python' ? 'Python' : 'Agent Markdown'} · v{asset.version}
+                  </span>
+                  <button
+                    type="button"
+                    className="button secondary lab-source-toggle"
+                    aria-expanded={open}
+                    aria-controls={`source-${asset.id}`}
+                    aria-label={`${open ? 'Hide' : 'View'} source of ${label}`}
+                    onClick={() => toggleSource(asset)}
+                  >
+                    {open ? 'Hide source' : 'View source'}
+                  </button>
+                  {open && (
+                    <div id={`source-${asset.id}`}>
+                      {sourceError ? (
+                        <p className="error-banner" role="alert">
+                          {sourceError}
+                        </p>
+                      ) : asset.id in sources ? (
+                        <pre className="lab-source" tabIndex={0} aria-label={`Source of ${label}`}>
+                          {sources[asset.id]}
+                        </pre>
+                      ) : (
+                        <p role="status">Loading source…</p>
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         ) : (
           <p>Your uploaded versions will appear here.</p>

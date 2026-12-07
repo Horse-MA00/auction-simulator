@@ -247,6 +247,13 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     def list_strategies(viewer: dict = Depends(user)):
         return {"strategies": lab.strategies(store, viewer["id"])}
 
+    @app.get("/api/lab/strategies/{asset_id}/source")
+    def strategy_source(asset_id: str, viewer: dict = Depends(user)):
+        try:
+            return lab.strategy_source(store, viewer["id"], asset_id)
+        except LookupError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
     @app.post("/api/lab/strategies", status_code=201)
     def upload_strategy(form: StrategyUpload, viewer: dict = Depends(mutation)):
         return lab.upload(store, viewer["id"], form)

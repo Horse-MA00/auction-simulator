@@ -262,6 +262,32 @@ describe('administrator workbench', () => {
     });
   });
 
+  it('shows the stored source of a strategy version on request', async () => {
+    const source = '# Frugal bidder\n\nBid below your value.\n';
+    const fetchMock = mockFetch((url) => {
+      if (url === '/api/lab/strategies') return respond({ strategies: [uploaded] });
+      if (url === '/api/lab/strategies/test-md-version/source')
+        return respond({ ...uploaded, source });
+      return respond({ runs: [] });
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Strategy library' }));
+    const toggle = await screen.findByRole('button', {
+      name: 'View source of Frugal bidder Agent Markdown v2',
+    });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(toggle);
+    const shown = await screen.findByLabelText('Source of Frugal bidder Agent Markdown v2');
+    expect(shown.textContent).toBe(source);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.click(toggle);
+    expect(screen.queryByLabelText('Source of Frugal bidder Agent Markdown v2')).toBeNull();
+    await userEvent.click(toggle);
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url === '/api/lab/strategies/test-md-version/source'),
+    ).toHaveLength(1);
+  });
+
   it('creates a common-value Japanese run with three private signals and a shared strategy', async () => {
     const create = vi.fn();
     render(<Setup onCreate={create} busy={false} catalog={catalog} />);
