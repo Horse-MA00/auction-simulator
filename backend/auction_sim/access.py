@@ -36,9 +36,10 @@ def _project_config(config: dict):
         config.setdefault("llm_provider", "openai")
 
 
-def account_view(state: dict, viewer: dict | None) -> dict:
+def account_view(state: dict, viewer: dict | None, number: int | None) -> dict:
     require_access(state, viewer)
     view = public_view(state, reveal_sealed_bids=viewer is not None)
+    view["experiment_name"] = f"experiment {number}" if number is not None else state["item_name"]
     _project_config(view)
     return view
 

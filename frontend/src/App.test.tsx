@@ -126,15 +126,16 @@ describe('administrator workbench', () => {
     });
     render(<App />);
     await userEvent.click(await screen.findByRole('button', { name: 'New experiment' }));
+    expect(screen.getByRole('textbox', { name: 'Item name' })).toHaveValue('item');
+    expect(screen.getByRole('spinbutton', { name: 'Reserve price' })).toHaveValue(0);
     await userEvent.click(screen.getByRole('button', { name: 'Create auction →' }));
     await screen.findByText('Ready to open');
     const call = fetchMock.mock.calls.find(
       ([url, options]) => url === '/api/runs' && options?.method === 'POST',
     );
-    expect(JSON.parse(call?.[1]?.body as string).bidders[0]).toMatchObject({
-      id: 'bidder_1',
-      valuation: 1000,
-    });
+    const payload = JSON.parse(call?.[1]?.body as string);
+    expect(payload).toMatchObject({ item_name: 'item', reserve_price: 0 });
+    expect(payload.bidders[0]).toMatchObject({ id: 'bidder_1', valuation: 1000 });
     expect(call?.[1]?.headers).toMatchObject({ 'X-CSRF-Token': 'admin-csrf' });
     expect(screen.getAllByText('Waiting')).toHaveLength(3);
     expect(screen.getByRole('button', { name: 'Step once →' })).toBeEnabled();
@@ -510,6 +511,25 @@ describe('administrator workbench', () => {
     await screen.findAllByText('Waiting');
     await userEvent.click(screen.getByRole('button', { name: 'Return to final result' }));
     expect(await screen.findByText('WINNER')).toBeInTheDocument();
+  });
+
+  it('finds a numbered experiment and keeps its original item visible on replay', async () => {
+    const numbered = { ...settled, experiment_name: 'experiment 2' };
+    const other = { ...created, id: 'another-run', experiment_name: 'experiment 1' };
+    mockFetch((url) =>
+      url === '/api/runs' ? respond({ runs: [numbered, other] }) : runRoutes(numbered)(url),
+    );
+    render(<App />);
+    const search = await screen.findByRole('searchbox', { name: 'Find an auction' });
+    await userEvent.type(search, 'Experiment 2');
+    expect(screen.queryByRole('button', { name: /experiment 1/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /experiment 2/ }));
+    expect(await screen.findByRole('heading', { name: 'experiment 2' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'experiment 1' })).toBeInTheDocument();
+    expect(screen.getByText('GPU time allocation')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('slider'), { target: { value: '1' } });
+    await screen.findAllByText('Waiting');
+    expect(screen.getByRole('heading', { name: 'experiment 2' })).toBeInTheDocument();
   });
 
   it('shows a validation failure and lets the administrator correct the configuration', async () => {

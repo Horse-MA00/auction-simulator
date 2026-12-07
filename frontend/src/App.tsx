@@ -6,6 +6,7 @@ import {
   humanize,
   providerNames,
   request,
+  runName,
   SESSION_EXPIRED,
   setCsrfToken,
 } from './api';
@@ -479,7 +480,9 @@ function Workbench({
       : page === 'setup'
         ? 'New experiment'
         : page === 'run'
-          ? (run?.item_name ?? 'Opening auction…')
+          ? run
+            ? runName(run)
+            : 'Opening auction…'
           : labPages[page];
   return (
     <div className="workspace">
@@ -530,7 +533,7 @@ function Workbench({
           {page === 'run' && run && (
             <div className="rail-scope">
               <span className="sidebar-caption">Selected auction</span>
-              <strong>{run.item_name}</strong>
+              <strong>{runName(run)}</strong>
               <span className="mono">#{run.id.slice(0, 8)}</span>
             </div>
           )}
@@ -542,7 +545,7 @@ function Workbench({
                 .slice(0, 4)
                 .map((item) => (
                   <button key={item.id} disabled={busy} onClick={() => void select(item.id)}>
-                    {item.item_name}
+                    {runName(item)}
                   </button>
                 ))}
             </nav>
@@ -630,6 +633,14 @@ function Workbench({
               <div className="run-layout">
                 <section className="panel auction-panel" aria-label="Auction controls and results">
                   <div className="run-ticket-head">
+                    {runName(run) !== run.item_name && (
+                      <div>
+                        <span className="section-label">
+                          {run.mechanism === 'xor_combinatorial' ? 'Auction name' : 'Item name'}
+                        </span>
+                        <strong>{run.item_name}</strong>
+                      </div>
+                    )}
                     <div>
                       <span className="section-label">Mechanism</span>
                       <strong>{mechanismInfo[run.mechanism].label}</strong>

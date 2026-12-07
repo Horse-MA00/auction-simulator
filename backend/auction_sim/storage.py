@@ -21,6 +21,9 @@ from sqlalchemy import (
 )
 
 from .engine import reduce_event
+from .models import DEFAULT_ITEM_NAME
+
+NUMBERED_ITEM_NAMES = ("GPU time allocation", DEFAULT_ITEM_NAME)
 
 metadata = MetaData()
 Table(
@@ -29,6 +32,13 @@ Table(
     Column("id", Text, primary_key=True),
     Column("created_at", Text, nullable=False),
     Column("state", Text, nullable=False),
+)
+Table(
+    "experiment_numbers",
+    metadata,
+    Column("number", Integer, primary_key=True),
+    Column("run_id", Text, ForeignKey("runs.id", ondelete="CASCADE"), nullable=False, unique=True),
+    sqlite_autoincrement=True,
 )
 Table(
     "events",
@@ -188,8 +198,25 @@ class Store:
     def initialize(self):
         if self.path is not None:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-        # Add auth tables without rewriting existing v0 runs or event logs.
-        metadata.create_all(self.engine)
+        with self.transaction() as conn:
+            if self.dialect == "postgresql":
+                conn.execute("SELECT pg_advisory_xact_lock(hashtext('auction_sim_schema'))")
+            metadata.create_all(conn.connection)
+            # Display numbers belong to history; the original item stays in the log.
+            if self.dialect == "sqlite":
+                item_name = "json_extract(r.state, '$.item_name')"
+                kind = "json_extract(r.state, '$.kind')"
+            else:
+                item_name = "(CAST(r.state AS json) ->> 'item_name')"
+                kind = "(CAST(r.state AS json) ->> 'kind')"
+            conn.execute(
+                "INSERT INTO experiment_numbers (run_id) SELECT r.id FROM runs r "
+                "LEFT JOIN experiment_numbers n ON n.run_id = r.id "
+                f"WHERE n.run_id IS NULL AND {item_name} IN (?, ?) "
+                f"AND COALESCE({kind}, 'experiment') = 'experiment' "
+                "ORDER BY r.created_at, r.id ON CONFLICT(run_id) DO NOTHING",
+                NUMBERED_ITEM_NAMES,
+            )
 
     def close(self):
         self.engine.dispose()
@@ -221,6 +248,15 @@ class Store:
                 yield Connection(conn, writing=False)
             finally:
                 conn.rollback()
+
+    @staticmethod
+    def experiment_number(conn, state: dict) -> int | None:
+        if state["item_name"] not in NUMBERED_ITEM_NAMES:
+            return None
+        row = conn.execute(
+            "SELECT number FROM experiment_numbers WHERE run_id = ?", (state["id"],),
+        ).fetchone()
+        return row["number"] if row else None
 
     @staticmethod
     def state(conn, run_id: str) -> dict:

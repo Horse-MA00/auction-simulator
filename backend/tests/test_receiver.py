@@ -9,6 +9,8 @@ from fastapi.testclient import TestClient
 from backend.auction_sim.agents import ScriptedBidder, make_message, observe
 from backend.auction_sim.main import create_app
 from backend.auction_sim.models import RunConfig
+from backend.auction_sim.receiver import Receiver
+from backend.auction_sim.storage import Store
 
 
 @pytest.fixture
@@ -224,3 +226,54 @@ def test_sessions_are_isolated(receiver, run):
 def test_oversized_event_cursor_returns_validation_error(client, run):
     response = client.get(f"/api/runs/{run['id']}/events?after={10**100}")
     assert response.status_code == 422
+
+
+def test_history_number_backfill_preserves_original_runs_and_replay(client, receiver, run):
+    config = {"bidders": run["bidders"]}
+    legacy = RunConfig(**config, item_name="GPU time allocation", reserve_price=35)
+    older = receiver.create(legacy)
+    custom = receiver.create(RunConfig(**config, item_name="GPU time allocation for physics"))
+    newer = receiver.create(legacy)
+    base = f"/api/runs/{older['id']}"
+    settled = client.post(base + "/execute").json()
+    audit_events = client.get(base + "/events").json()["events"]
+
+    # Rebuild only the metadata introduced by this migration, as on an old installation.
+    with receiver.store.transaction() as conn:
+        conn.execute("DROP TABLE experiment_numbers")
+    reopened = Store(receiver.store.path)
+    try:
+        reopened.initialize()
+        reopened.initialize()
+        restored = Receiver(reopened)
+        directory = {r["id"]: r["experiment_name"] for r in restored.list_runs()}
+        assert directory[older["id"]] == "experiment 1"
+        assert directory[newer["id"]] == "experiment 2"
+        assert directory[custom["id"]] == "GPU time allocation for physics"
+        assert client.get(base + "/replay").json() == settled
+        assert client.get(base + "/export").json()["events"] == audit_events
+        assert settled["reserve_price"] == 35
+        assert settled["item_name"] == "GPU time allocation"
+        assert audit_events[0]["payload"]["config"]["item_name"] == settled["item_name"]
+        with reopened.reader() as conn:
+            snapshot = reopened.state(conn, older["id"])
+        assert "experiment_name" not in snapshot
+        assert observe(snapshot, "alice").item_name == settled["item_name"]
+
+        response = client.post("/api/runs", json=config)
+        assert response.status_code == 201, response.text
+        new = response.json()
+        assert (new["item_name"], new["reserve_price"]) == ("item", 0)
+        assert new["experiment_name"] == "experiment 3"
+        assert client.get("/api/runs").json()["runs"][0] == new
+        assert restored.advance(new["id"])["experiment_name"] == "experiment 3"
+        # Removing the most recently created run must not recycle its public number.
+        with reopened.transaction() as conn:
+            conn.execute("DELETE FROM messages WHERE run_id = ?", (new["id"],))
+            conn.execute("DELETE FROM events WHERE run_id = ?", (new["id"],))
+            conn.execute("DELETE FROM runs WHERE id = ?", (new["id"],))
+        reopened.initialize()
+        assert restored.get(newer["id"])["experiment_name"] == "experiment 2"
+        assert restored.create(RunConfig(**config))["experiment_name"] == "experiment 4"
+    finally:
+        reopened.close()

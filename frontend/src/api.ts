@@ -107,6 +107,7 @@ export interface Allocation {
 export interface Run extends Omit<RunConfig, 'bidders'> {
   bidders: BidderView[];
   id: string;
+  experiment_name?: string;
   status: RunStatus;
   round: number;
   next_actor?: string | null;
@@ -128,7 +129,14 @@ export interface Run extends Omit<RunConfig, 'bidders'> {
   event_count: number;
 }
 
-export type RunSummary = Pick<Run, 'id' | 'item_name' | 'mechanism' | 'status' | 'created_at'>;
+export type RunSummary = Pick<
+  Run,
+  'id' | 'experiment_name' | 'item_name' | 'mechanism' | 'status' | 'created_at'
+>;
+
+export function runName(run: Pick<Run, 'experiment_name' | 'item_name'>) {
+  return run.experiment_name ?? run.item_name;
+}
 export interface AuctionEvent {
   decision_note?: { source: 'model' | 'python' | 'rule'; text: string } | null;
   seq: number;

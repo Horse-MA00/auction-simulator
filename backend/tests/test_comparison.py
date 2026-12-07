@@ -51,7 +51,7 @@ def test_baseline_and_uploaded_best_response_use_matched_scenario(owner, mechani
     baseline_state, uploaded_state = [
         owner.get("/api/runs/" + result.json()["run_id"]).json() for result in (baseline, uploaded)
     ]
-    assert baseline_state["item_name"] == uploaded_state["item_name"]
+    assert baseline_state["item_name"] == uploaded_state["item_name"] == "item"
     assert [b["valuation"] for b in uploaded_state["bidders"]] == [574, 251, 1029]
     assert baseline_state["bidders"][1:] == uploaded_state["bidders"][1:]
 

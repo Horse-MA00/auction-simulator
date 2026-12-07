@@ -135,6 +135,23 @@ def test_postgres_concurrent_workers_serialize_each_transition_once(postgres_url
         second_store.close()
 
 
+def test_postgres_concurrent_experiments_have_distinct_permanent_numbers(postgres_url):
+    store = Store(postgres_url)
+    store.initialize()
+    try:
+        receiver = Receiver(store)
+        form = config().model_copy(update={"item_name": "item"})
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            runs = list(pool.map(lambda _: receiver.create(form), range(4)))
+        expected = {f"experiment {n}" for n in range(1, 5)}
+        assert {run["experiment_name"] for run in runs} == expected
+        store.initialize()
+        for run in runs:
+            assert receiver.get(run["id"]) == receiver.replay(run["id"]) == run
+    finally:
+        store.close()
+
+
 def test_postgres_partial_v0_run_persists_and_replays_exactly(postgres_url):
     first_store = Store(postgres_url)
     first_store.initialize()

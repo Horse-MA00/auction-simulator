@@ -55,12 +55,13 @@ def lock_account(conn, owner: str):
         conn.execute("SELECT id FROM users WHERE id=? FOR UPDATE", (owner,)).fetchone()
 
 
-def check_planned_run(conn, run_id: str, digest: str):
+def check_planned_run(conn, run_id: str, digest: str) -> str | None:
     slot = conn.execute(
-        "SELECT design_digest FROM comparison_members WHERE run_id=?", (run_id,),
+        "SELECT design_digest,group_key FROM comparison_members WHERE run_id=?", (run_id,),
     ).fetchone()
     if slot and slot["design_digest"] != digest:
         raise TurnConflict("This request ID is reserved for a different comparison trial")
+    return slot["group_key"] if slot else None
 
 
 def _insert_strategy(conn, owner, name, kind, version, source, digest) -> dict:

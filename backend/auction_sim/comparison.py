@@ -56,10 +56,8 @@ def trial_config(trial: TrialRequest, markdown: bool) -> RunConfig:
                 agent_id=agent_id,
             )
         )
-    # The item description shown to bidders is independent of the experiment arm.
     provider = trial.provider or "openai"
     return RunConfig(
-        item_name="GPU time allocation",
         bidders=bidders,
         value_max=VALUE_MAX,
         mechanism=trial.mechanism,

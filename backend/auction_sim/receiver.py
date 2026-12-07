@@ -23,7 +23,7 @@ from .engine import (
 )
 from .external_agents import AgentFailure, run_external
 from .models import DYNAMIC_MECHANISMS, ExecutionOptions, Message, RunConfig
-from .storage import Store, timestamp
+from .storage import NUMBERED_ITEM_NAMES, Store, timestamp
 
 
 class Receiver:
@@ -31,6 +31,9 @@ class Receiver:
         self.store = store
         self.bidder = ScriptedBidder()
         self.auctioneer = ScriptedAuctioneer()
+
+    def _view(self, conn, state: dict, viewer: dict | None) -> dict:
+        return account_view(state, viewer, self.store.experiment_number(conn, state))
 
     def create(
         self, config: RunConfig, viewer: dict | None = None, *,
@@ -47,7 +50,15 @@ class Receiver:
                     # Baseline trials also belong to the researcher, including
                     # when accessed directly by run ID.
                     saved_config["agent_owner"] = viewer["id"]
-                lab.check_planned_run(conn, run_id, trial["request_digest"])
+                group_key = lab.check_planned_run(conn, run_id, trial["request_digest"])
+                if group_key is not None:
+                    # Resuming a comparison must give bidders the same item description as before.
+                    sibling = conn.execute(
+                        "SELECT r.state FROM comparison_members m JOIN runs r ON r.id=m.run_id "
+                        "WHERE m.group_key=? ORDER BY m.position LIMIT 1", (group_key,),
+                    ).fetchone()
+                    if sibling:
+                        saved_config["item_name"] = json.loads(sibling["state"])["item_name"]
                 saved_config["trial"] = trial
             inserted = conn.execute(
                 "INSERT INTO runs(id, created_at, state) VALUES (?, ?, ?) "
@@ -59,7 +70,9 @@ class Receiver:
                 require_access(existing, viewer)
                 if not trial or existing.get("trial") != trial:
                     raise lab.TurnConflict("The trial request ID is bound to another configuration")
-                return account_view(existing, viewer)
+                return self._view(conn, existing, viewer)
+            if saved_config["item_name"] in NUMBERED_ITEM_NAMES:
+                conn.execute("INSERT INTO experiment_numbers (run_id) VALUES (?)", (run_id,))
             state = self.store.append(
                 conn,
                 run_id,
@@ -71,20 +84,24 @@ class Receiver:
                     "session_id": run_id,
                 },
             )
-            return account_view(state, viewer)
+            return self._view(conn, state, viewer)
 
     def get(self, run_id: str, viewer: dict | None = None) -> dict:
         with self.store.reader() as conn:
-            return account_view(self.store.state(conn, run_id), viewer)
+            return self._view(conn, self.store.state(conn, run_id), viewer)
 
     def list_runs(self, viewer: dict | None = None) -> list[dict]:
         with self.store.reader() as conn:
-            rows = conn.execute("SELECT state FROM runs ORDER BY created_at DESC")
+            rows = conn.execute(
+                "SELECT r.state, n.number FROM runs r "
+                "LEFT JOIN experiment_numbers n ON n.run_id = r.id "
+                "ORDER BY r.created_at DESC, r.id DESC"
+            )
             visible = []
             for row in rows:
                 state = json.loads(row["state"])
                 if can_access(state, viewer):
-                    visible.append(account_view(state, viewer))
+                    visible.append(account_view(state, viewer, row["number"]))
                     if len(visible) == 100:
                         break
             return visible
@@ -156,7 +173,7 @@ class Receiver:
             state = self.store.state(conn, run_id)
             require_access(state, None)
             receipt = self._receive(conn, state, raw, actor)
-            return {**receipt, "state": account_view(receipt["state"], None)}
+            return {**receipt, "state": self._view(conn, receipt["state"], None)}
 
     def advance(
         self, run_id: str, viewer: dict | None = None, options: ExecutionOptions | None = None,
@@ -170,7 +187,7 @@ class Receiver:
                 raise lab.TurnConflict("The run changed. Refresh before advancing again.")
             actor = next_actor(state)
             if actor is None:
-                return account_view(state, viewer)
+                return self._view(conn, state, viewer)
             observation = observe(state, actor)
             seat = next((b for b in state["bidders"] if b["id"] == actor), {})
             if not seat.get("agent_id"):
@@ -182,7 +199,7 @@ class Receiver:
                 receipt = self._receive(conn, state, message.model_dump(), actor, note)
                 if not receipt["accepted"]:
                     raise RuntimeError(f"Built-in agent action failed: {receipt['error']}")
-                return account_view(receipt["state"], viewer)
+                return self._view(conn, receipt["state"], viewer)
             attempt, source = lab.claim(conn, state, seat, options)
 
         # The claim is durable. Network latency and user code never hold the write lock.
@@ -226,7 +243,7 @@ class Receiver:
                     conn.execute(
                         "UPDATE agent_attempts SET status='invalid' WHERE id=?", (attempt,)
                     )
-            view = account_view(current, viewer)
+            view = self._view(conn, current, viewer)
         if error:
             raise InvalidAction(error)
         return view
@@ -270,10 +287,11 @@ class Receiver:
             if through is not None and not 1 <= through <= current["event_count"]:
                 raise ValueError("Replay position must be between 1 and the final event sequence")
             events = self.store.events(conn, run_id, through=through)
+            number = self.store.experiment_number(conn, current)
         state = None
         for event in events:
             state = reduce_event(state, event)
-        return account_view(state, viewer)
+        return account_view(state, viewer, number)
 
     def export(self, run_id: str, viewer: dict | None = None) -> dict:
         with self.store.reader() as conn:
@@ -283,7 +301,7 @@ class Receiver:
                 raise ValueError("Full audit export is available after settlement")
             return {
                 "schema_version": 2,
-                "run": account_view(state, viewer),
+                "run": self._view(conn, state, viewer),
                 **({"agent_attempts": lab.attempts(conn, state)}
                    if state.get("agent_owner") and viewer and viewer["role"] == "admin" else {}),
                 "events": [

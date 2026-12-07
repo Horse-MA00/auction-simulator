@@ -35,8 +35,8 @@ type Draft = RunConfig & {
 };
 
 const defaults: Draft = {
-  item_name: 'GPU time allocation',
-  reserve_price: 400,
+  item_name: 'item',
+  reserve_price: 0,
   mechanism: 'first_price_sealed_bid',
   value_max: 1500,
   start_price: 1500,

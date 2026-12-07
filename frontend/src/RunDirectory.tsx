@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { RunStatus, RunSummary } from './api';
+import { runName } from './api';
 import { mechanismInfo } from './auction-options';
 
 const day = new Intl.DateTimeFormat('en', { day: '2-digit', month: 'short', year: 'numeric' });
@@ -19,7 +20,7 @@ export default function RunDirectory({ history, loaded, busy, onSelect, labels }
   const records = history.filter(
     (run) =>
       (!status || run.status === status) &&
-      (run.item_name.toLowerCase().includes(term) || run.id.toLowerCase().includes(term)),
+      [runName(run), run.item_name, run.id].some((value) => value.toLowerCase().includes(term)),
   );
   const settled = history.filter((run) => run.status === 'settled').length;
   return (
@@ -50,7 +51,7 @@ export default function RunDirectory({ history, loaded, busy, onSelect, labels }
               <input
                 type="search"
                 value={query}
-                placeholder="Item name or run ID"
+                placeholder="Experiment name, item or run ID"
                 onChange={(e) => setQuery(e.target.value)}
               />
             </label>
@@ -99,7 +100,7 @@ export default function RunDirectory({ history, loaded, busy, onSelect, labels }
                     <b>{item.id.slice(0, 8)}</b>
                   </span>
                   <span className="ticket-info">
-                    <strong>{item.item_name}</strong>
+                    <strong>{runName(item)}</strong>
                     <span className="ticket-meta">
                       {mechanismInfo[item.mechanism]?.short ?? 'Sealed-bid'} ·{' '}
                       <time dateTime={item.created_at}>

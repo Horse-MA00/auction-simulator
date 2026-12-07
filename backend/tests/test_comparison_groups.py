@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
+from backend.auction_sim import comparison
 from backend.auction_sim.main import create_app
 from backend.tests.test_comparison import strategy
 from backend.tests.test_postgres import postgres_url as postgres_url
@@ -81,6 +82,37 @@ def test_comparisons_survive_sqlite_restart(tmp_path):
 
 def test_comparisons_survive_postgres_restart(postgres_url):
     exercise_group_recovery(postgres_url)
+
+
+def test_resumed_sealed_group_keeps_the_original_item_for_every_strategy(tmp_path, monkeypatch):
+    database = tmp_path / "paired.sqlite3"
+    app = create_app(database)
+    with TestClient(app) as client:
+        app.state.auth.create_admin("researcher", PASSWORD)
+        login(client, "researcher")
+        asset = strategy(client, "python", "sealed_strategy.py")
+        plan = {"id": str(uuid4()), "kind": "sealed", "seed": 42, "count": 1,
+                "mechanism": "second_price_sealed_bid", "agent_ids": [asset]}
+        first, second = client.post(GROUPS, json=plan).json()["slots"]
+        inputs = {"seed": plan["seed"], "mechanism": plan["mechanism"]}
+        current_config = comparison.trial_config
+
+        def legacy_config(trial, markdown):
+            config = current_config(trial, markdown)
+            return config.model_copy(update={"item_name": "GPU time allocation"})
+
+        with monkeypatch.context() as previous_version:
+            previous_version.setattr(comparison, "trial_config", legacy_config)
+            baseline = client.post(TRIALS, json={**first, **inputs}).json()
+            assert baseline["completed"]
+
+    with TestClient(create_app(database)) as reopened:
+        login(reopened, "researcher")
+        challenger = reopened.post(TRIALS, json={**second, **inputs}).json()
+        assert challenger["completed"]
+        for row in (baseline, challenger):
+            replay = reopened.get(f"/api/runs/{row['run_id']}/replay").json()
+            assert replay["item_name"] == "GPU time allocation"
 
 
 def test_recover_scored_and_failed_sealed_slots(tmp_path, monkeypatch):

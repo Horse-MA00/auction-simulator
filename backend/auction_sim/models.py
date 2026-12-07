@@ -86,8 +86,11 @@ class BidderConfig(StrictModel):
     signal: Signal | None = None
 
 
+DEFAULT_ITEM_NAME = "item"
+
+
 class RunConfig(StrictModel):
-    item_name: str = Field(min_length=1, max_length=120)
+    item_name: str = Field(default=DEFAULT_ITEM_NAME, min_length=1, max_length=120)
     reserve_price: Credits = 0
     mechanism: MechanismName = "first_price_sealed_bid"
     bidders: list[BidderConfig] = Field(min_length=2, max_length=MAX_BIDDERS)
@@ -262,6 +265,7 @@ class TrialMetadata(StrictModel):
 
 
 class RunView(StrictModel):
+    experiment_name: str
     item_name: str
     reserve_price: Credits
     mechanism: MechanismName
