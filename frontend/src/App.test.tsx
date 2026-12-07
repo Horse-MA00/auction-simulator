@@ -1,8 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { Setup } from './AuctionSetup';
+import { StrategyLibrary } from './StrategyLibrary';
 import type { AuctionEvent, LabStrategy, Run, Session, StrategyCatalog } from './api';
 
 const catalog: StrategyCatalog = {
@@ -262,30 +263,68 @@ describe('administrator workbench', () => {
     });
   });
 
-  it('shows the stored source of a strategy version on request', async () => {
+  it('reuses a strategy source request when reopened while loading and after success', async () => {
     const source = '# Frugal bidder\n\nBid below your value.\n';
+    let finishRequest!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finishRequest = resolve;
+    });
+    const sourceUrl = '/api/lab/strategies/test-md-version/source';
     const fetchMock = mockFetch((url) => {
-      if (url === '/api/lab/strategies') return respond({ strategies: [uploaded] });
-      if (url === '/api/lab/strategies/test-md-version/source')
-        return respond({ ...uploaded, source });
+      if (url === sourceUrl) return pending.then(() => respond({ ...uploaded, source }));
       return respond({ runs: [] });
     });
+    const sourceRequests = () => fetchMock.mock.calls.filter(([url]) => url === sourceUrl);
     render(<App />);
     await userEvent.click(await screen.findByRole('button', { name: 'Strategy library' }));
     const toggle = await screen.findByRole('button', {
       name: 'View source of Frugal bidder Agent Markdown v2',
     });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(sourceRequests()).toHaveLength(0);
     await userEvent.click(toggle);
+    expect(screen.getByRole('status')).toHaveTextContent('Loading source');
+    await userEvent.click(toggle);
+    await userEvent.click(toggle);
+    expect(sourceRequests()).toHaveLength(1);
+    finishRequest();
     const shown = await screen.findByLabelText('Source of Frugal bidder Agent Markdown v2');
     expect(shown.textContent).toBe(source);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await userEvent.click(toggle);
     expect(screen.queryByLabelText('Source of Frugal bidder Agent Markdown v2')).toBeNull();
     await userEvent.click(toggle);
-    expect(
-      fetchMock.mock.calls.filter(([url]) => url === '/api/lab/strategies/test-md-version/source'),
-    ).toHaveLength(1);
+    expect(sourceRequests()).toHaveLength(1);
+  });
+
+  it('keeps the displayed strategy source when another version fails and retries that version on reopen', async () => {
+    const previous = { ...uploaded, id: 'earlier-version', version: 1 };
+    let failPrevious!: (reason: Error) => void;
+    const previousRequest = new Promise<Response>((_, reject) => {
+      failPrevious = reject;
+    });
+    const loadPrevious = vi
+      .fn()
+      .mockReturnValueOnce(previousRequest)
+      .mockImplementation(() => respond({ ...previous, source: '# Earlier strategy' }));
+    mockFetch((url) =>
+      url === '/api/lab/strategies/earlier-version/source'
+        ? loadPrevious()
+        : respond({ ...uploaded, source: '# Current strategy' }),
+    );
+    render(<StrategyLibrary assets={[previous, uploaded]} onUpload={vi.fn()} />);
+    const earlier = screen.getByRole('button', { name: /View source.*v1/ });
+    await userEvent.click(earlier);
+    await userEvent.click(screen.getByRole('button', { name: /View source.*v2/ }));
+    expect(await screen.findByText('# Current strategy')).toBeVisible();
+    await act(async () => {
+      failPrevious(new Error('Earlier version unavailable'));
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('# Current strategy')).toBeVisible();
+    await userEvent.click(earlier);
+    expect(await screen.findByText('# Earlier strategy')).toBeVisible();
+    expect(loadPrevious).toHaveBeenCalledTimes(2);
   });
 
   it('creates a common-value Japanese run with three private signals and a shared strategy', async () => {

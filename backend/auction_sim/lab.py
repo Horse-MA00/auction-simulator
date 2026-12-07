@@ -19,6 +19,7 @@ LEASE_SECONDS = 120
 # Every library starts with this Agent Markdown so an LLM bidder is available without an upload.
 STARTER_NAME = "Sealed-bid LLM bidder"
 STARTER_SOURCE = Path(__file__).with_name("starter-agent.md").read_text(encoding="utf-8")
+STARTER_SHA256 = hashlib.sha256(STARTER_SOURCE.encode()).hexdigest()
 
 
 class TurnConflict(ValueError):
@@ -34,8 +35,8 @@ def design_digest(fields: dict) -> str:
 
 
 def lock_account(conn, owner: str):
-    # SQLite already serializes writes. On PostgreSQL serialize registration and
-    # run creation so a pre-existing incompatible run cannot race a new slot.
+    # SQLite already serializes writes. On PostgreSQL the same account row protects
+    # strategy version allocation, comparison registration and run creation.
     if conn.dialect == "postgresql":
         conn.execute("SELECT id FROM users WHERE id=? FOR UPDATE", (owner,)).fetchone()
 
@@ -48,28 +49,49 @@ def check_planned_run(conn, run_id: str, digest: str):
         raise TurnConflict("This request ID is reserved for a different comparison trial")
 
 
+def _insert_strategy(conn, owner, name, kind, version, source, digest) -> dict:
+    asset_id = uuid4().hex
+    created = timestamp()
+    conn.execute(
+        "INSERT INTO lab_strategies(id,name,kind,version,sha256,created_at,owner_id,source) "
+        "VALUES (?,?,?,?,?,?,?,?)",
+        (asset_id, name, kind, version, digest, created, owner, source),
+    )
+    return {
+        "id": asset_id, "name": name, "kind": kind, "version": version,
+        "sha256": digest, "created_at": created,
+    }
+
+
+def _missing_starter_name(conn, owner: str) -> str | None:
+    """Find a free Markdown history, or return None if a candidate already has the starter."""
+    name = STARTER_NAME
+    number = 0
+    while True:
+        has_starter = conn.execute(
+            "SELECT MAX(CASE WHEN sha256=? THEN 1 ELSE 0 END) AS has_starter "
+            "FROM lab_strategies WHERE owner_id=? AND kind='markdown' AND name=?",
+            (STARTER_SHA256, owner, name),
+        ).fetchone()["has_starter"]
+        if has_starter is None:
+            return name
+        if has_starter:
+            return None
+        # This history belongs to the user. Preserve its latest version and all run pins.
+        number += 1
+        suffix = "built-in" if number == 1 else f"built-in {number}"
+        name = f"{STARTER_NAME} ({suffix})"
+
+
 def ensure_starter(store, owner: str):
-    """Add the built-in Agent Markdown once. Later uploads with its name become new versions."""
     with store.reader() as conn:
-        if conn.execute(
-            "SELECT id FROM lab_strategies WHERE owner_id=? AND name=? AND kind='markdown'",
-            (owner, STARTER_NAME),
-        ).fetchone():
+        if _missing_starter_name(conn, owner) is None:
             return
     with store.transaction() as conn:
         lock_account(conn, owner)
-        if conn.execute(
-            "SELECT id FROM lab_strategies WHERE owner_id=? AND name=? AND kind='markdown'",
-            (owner, STARTER_NAME),
-        ).fetchone():
-            return
-        conn.execute(
-            "INSERT INTO lab_strategies(id,name,kind,version,sha256,created_at,owner_id,source) "
-            "VALUES (?,?,?,?,?,?,?,?)",
-            (uuid4().hex, STARTER_NAME, "markdown", 1,
-             hashlib.sha256(STARTER_SOURCE.encode()).hexdigest(), timestamp(), owner,
-             STARTER_SOURCE),
-        )
+        name = _missing_starter_name(conn, owner)
+        if name is not None:
+            _insert_strategy(conn, owner, name, "markdown", 1, STARTER_SOURCE, STARTER_SHA256)
 
 
 def strategies(store, owner: str) -> list[dict]:
@@ -108,24 +130,14 @@ def upload(store, owner: str, form: StrategyUpload) -> dict:
             "AND kind=? ORDER BY version DESC LIMIT 1",
             (owner, name, form.kind),
         ).fetchone()
+        if previous is None and name == STARTER_NAME and form.kind == "markdown":
+            previous = _insert_strategy(
+                conn, owner, name, "markdown", 1, STARTER_SOURCE, STARTER_SHA256,
+            )
         if previous and previous["sha256"] == digest:
             return dict(previous)
         version = previous["version"] + 1 if previous else 1
-        asset_id = uuid4().hex
-        created = timestamp()
-        conn.execute(
-            "INSERT INTO lab_strategies(id,name,kind,version,sha256,created_at,owner_id,source) "
-            "VALUES (?,?,?,?,?,?,?,?)",
-            (asset_id, name, form.kind, version, digest, created, owner, form.source),
-        )
-        return {
-            "id": asset_id,
-            "name": name,
-            "kind": form.kind,
-            "version": version,
-            "sha256": digest,
-            "created_at": created,
-        }
+        return _insert_strategy(conn, owner, name, form.kind, version, form.source, digest)
 
 
 def bind_strategies(conn, config: dict, viewer: dict | None):

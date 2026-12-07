@@ -19,6 +19,11 @@ const samples = [
   { file: 'private_value_agent.md', source: exampleMarkdown },
 ];
 
+type SourceState =
+  | { status: 'loading' }
+  | { status: 'loaded'; source: string }
+  | { status: 'error'; message: string };
+
 export function StrategyLibrary({
   assets,
   onUpload,
@@ -33,24 +38,31 @@ export function StrategyLibrary({
   const [notice, setNotice] = useState('');
   const errorRef = useRef<HTMLParagraphElement>(null);
   const [openId, setOpenId] = useState<string | null>(null);
-  const [sources, setSources] = useState<Record<string, string>>({});
-  const [sourceError, setSourceError] = useState('');
+  const [sources, setSources] = useState<Record<string, SourceState>>({});
 
-  async function toggleSource(asset: LabStrategy) {
-    setSourceError('');
-    if (openId === asset.id) {
+  async function toggleSource(id: string) {
+    if (openId === id) {
       setOpenId(null);
       return;
     }
-    setOpenId(asset.id);
-    if (asset.id in sources) return;
+    setOpenId(id);
+    const cached = sources[id];
+    if (cached && cached.status !== 'error') return;
+
+    function updateSource(state: SourceState) {
+      setSources((previous) => ({ ...previous, [id]: state }));
+    }
+    updateSource({ status: 'loading' });
     try {
       const stored = await request<LabStrategySource>(
-        `/lab/strategies/${encodeURIComponent(asset.id)}/source`,
+        `/lab/strategies/${encodeURIComponent(id)}/source`,
       );
-      setSources((previous) => ({ ...previous, [asset.id]: stored.source }));
+      updateSource({ status: 'loaded', source: stored.source });
     } catch (cause) {
-      setSourceError(cause instanceof Error ? cause.message : 'The source could not be loaded.');
+      updateSource({
+        status: 'error',
+        message: cause instanceof Error ? cause.message : 'The source could not be loaded.',
+      });
     }
   }
 
@@ -166,6 +178,7 @@ export function StrategyLibrary({
           <ul>
             {assets.map((asset) => {
               const open = openId === asset.id;
+              const source = sources[asset.id];
               const label = `${asset.name} ${asset.kind === 'python' ? 'Python' : 'Agent Markdown'} v${asset.version}`;
               return (
                 <li key={asset.id}>
@@ -179,19 +192,19 @@ export function StrategyLibrary({
                     aria-expanded={open}
                     aria-controls={`source-${asset.id}`}
                     aria-label={`${open ? 'Hide' : 'View'} source of ${label}`}
-                    onClick={() => toggleSource(asset)}
+                    onClick={() => toggleSource(asset.id)}
                   >
                     {open ? 'Hide source' : 'View source'}
                   </button>
                   {open && (
                     <div id={`source-${asset.id}`}>
-                      {sourceError ? (
+                      {source?.status === 'error' ? (
                         <p className="error-banner" role="alert">
-                          {sourceError}
+                          {source.message}
                         </p>
-                      ) : asset.id in sources ? (
+                      ) : source?.status === 'loaded' ? (
                         <pre className="lab-source" tabIndex={0} aria-label={`Source of ${label}`}>
-                          {sources[asset.id]}
+                          {source.source}
                         </pre>
                       ) : (
                         <p role="status">Loading source…</p>

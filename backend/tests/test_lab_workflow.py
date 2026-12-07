@@ -1,8 +1,10 @@
 """Owner-scoped uploads, durable external turns and retries via the experiment API."""
 
+import hashlib
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from threading import Event
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -33,8 +35,8 @@ def lab_clients(tmp_path):
         yield clients
 
 
-def upload(client, kind, source):
-    response = client.post("/api/lab/strategies", json={"name": "Focal", "kind": kind,
+def upload(client, kind, source, name="Focal"):
+    response = client.post("/api/lab/strategies", json={"name": name, "kind": kind,
                                                         "source": source})
     assert response.status_code == 201, response.text
     return response.json()
@@ -219,3 +221,78 @@ def test_library_starts_with_one_agent_markdown_and_shows_sources_to_the_owner(l
     library = owner.get("/api/lab/strategies").json()["strategies"]
     names = [(a["name"], a["version"]) for a in library]
     assert names.count((STARTER_NAME, 1)) == 1 and (STARTER_NAME, 2) in names
+
+
+@pytest.mark.parametrize("source, version", [(STARTER_SOURCE, 1), ("My own bidder.\n", 2)])
+def test_first_upload_under_starter_name_seeds_official_version(lab_clients, source, version):
+    owner = lab_clients["owner"]
+    asset = upload(owner, "markdown", source, name=STARTER_NAME)
+    assert asset["version"] == version
+    assert upload(owner, "markdown", source, name=STARTER_NAME) == asset
+    library = owner.get("/api/lab/strategies").json()["strategies"]
+    assert [(a["name"], a["version"]) for a in library] == [
+        (STARTER_NAME, v) for v in range(version, 0, -1)
+    ]
+    starter = owner.get(f"/api/lab/strategies/{library[-1]['id']}/source").json()
+    assert starter["source"] == STARTER_SOURCE
+    with TestClient(create_app(owner.app.state.receiver.store.path)) as restarted:
+        restarted.cookies.update(owner.cookies)
+        assert restarted.get("/api/lab/strategies").json()["strategies"] == library
+
+
+def test_legacy_name_collision_preserves_pinned_versions_and_replay(lab_clients, monkeypatch):
+    owner = lab_clients["owner"]
+    store = owner.app.state.receiver.store
+    owner_id = owner.get("/api/auth/me").json()["user"]["id"]
+    # Rows written before the starter existed, including a user-chosen fallback name.
+    legacy_ids = []
+    with store.transaction() as conn:
+        for name, version, source in [
+            (STARTER_NAME, 1, "Bid one credit."),
+            (STARTER_NAME, 2, "Bid two credits."),
+            (f"{STARTER_NAME} (built-in)", 1, "My other bidder."),
+        ]:
+            asset_id = uuid4().hex
+            digest = hashlib.sha256(source.encode()).hexdigest()
+            conn.execute(
+                "INSERT INTO lab_strategies (id,owner_id,name,version,kind,source,sha256,"
+                "created_at) VALUES (?,?,?,?,'markdown',?,?,?)",
+                (asset_id, owner_id, name, version, source, digest, "2025-01-01T00:00:00+00:00"),
+            )
+            legacy_ids.append(asset_id)
+    legacy = [owner.get(f"/api/lab/strategies/{i}/source").json() for i in legacy_ids]
+    config_with_both = config(legacy_ids[0])
+    config_with_both["bidders"][1]["agent_id"] = legacy_ids[1]
+    run = owner.post("/api/runs", json=config_with_both)
+    assert run.status_code == 201, run.text
+    path = f"/api/runs/{run.json()['id']}"
+    bids_by_source = {item["source"]: item["version"] for item in legacy[:2]}
+
+    def bid(kind, source, *args, **kwargs):
+        return {"type": "bid", "payload": {"amount": bids_by_source[source]}}
+
+    monkeypatch.setattr("backend.auction_sim.receiver.run_external", bid)
+    options = {"api_key": "unit-test-key"}
+    owner.post(path + "/advance")
+    partial = owner.post(path + "/advance", json=options).json()
+    assert partial["bids"] == {"a": 1}
+
+    library = owner.get("/api/lab/strategies").json()["strategies"]
+    (starter,) = [item for item in library if item["id"] not in legacy_ids]
+    assert (starter["name"], starter["version"]) == (f"{STARTER_NAME} (built-in 2)", 1)
+    source = owner.get(f"/api/lab/strategies/{starter['id']}/source").json()
+    assert source["source"] == STARTER_SOURCE
+    assert len(library) == len(legacy) + 1
+    for item in legacy:
+        assert owner.get(f"/api/lab/strategies/{item['id']}/source").json() == item
+    latest = upload(owner, "markdown", legacy[1]["source"], name=STARTER_NAME)
+    assert latest["id"] == legacy_ids[1]
+
+    with TestClient(create_app(store.path)) as restarted:
+        restarted.cookies.update(owner.cookies)
+        restarted.headers["X-CSRF-Token"] = owner.headers["X-CSRF-Token"]
+        assert restarted.get("/api/lab/strategies").json()["strategies"] == library
+        assert restarted.get(path).json() == restarted.get(path + "/replay").json() == partial
+        settled = restarted.post(path + "/execute", json=options).json()
+        assert settled["bids"] == {"a": 1, "b": 2}
+        assert restarted.get(path + "/replay").json() == settled

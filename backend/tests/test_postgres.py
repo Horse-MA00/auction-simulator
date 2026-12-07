@@ -6,6 +6,7 @@ create schemas. Every test creates and removes only its own randomly named schem
 
 import os
 from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from uuid import uuid4
 
 import pytest
@@ -14,6 +15,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
 from sqlalchemy.schema import CreateSchema, DropSchema
 
+from backend.auction_sim.lab import STARTER_NAME, STARTER_SOURCE
 from backend.auction_sim.main import create_app
 from backend.auction_sim.models import RunConfig
 from backend.auction_sim.receiver import Receiver
@@ -183,3 +185,39 @@ def test_postgres_concurrent_uploads_pin_one_python_version(postgres_url):
         assert [(r["status"], r["agent_id"]) for r in audit["agent_attempts"]] == [
             ("accepted", asset["id"])
         ]
+
+
+def test_postgres_concurrent_first_uploads_preserve_starter_version(postgres_url):
+    path = "/api/lab/strategies"
+    with (
+        TestClient(create_app(db_path=postgres_url)) as first,
+        TestClient(create_app(db_path=postgres_url)) as second,
+    ):
+        first.app.state.auth.create_admin("markdown-owner", PASSWORD)
+        for client in (first, second):
+            authenticate(client, "markdown-owner")
+        start = Barrier(2)
+
+        def upload(client, source):
+            start.wait(timeout=10)
+            response = client.post(path, json={
+                "name": STARTER_NAME, "kind": "markdown", "source": source,
+            })
+            assert response.status_code == 201, response.text
+            return response.json()
+
+        sources = ("Bid half your valuation.", "Bid your full valuation.")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            uploads = list(pool.map(upload, (first, second), sources))
+        assert sorted(asset["version"] for asset in uploads) == [2, 3]
+
+        library = first.get(path).json()["strategies"]
+        assert second.get(path).json()["strategies"] == library
+        assert sorted(asset["version"] for asset in library) == [1, 2, 3]
+        starter = next(asset for asset in library if asset["version"] == 1)
+        assert (starter["name"], starter["kind"]) == (STARTER_NAME, "markdown")
+        for asset, source in [(starter, STARTER_SOURCE), *zip(uploads, sources)]:
+            assert asset in library
+            stored = second.get(f"{path}/{asset['id']}/source")
+            assert stored.status_code == 200, stored.text
+            assert stored.json() == {**asset, "source": source}
